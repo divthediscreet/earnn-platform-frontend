@@ -20,7 +20,9 @@ export function StatementSummary({ txns, header }: { txns: Txn[]; header: Record
   const bill = billStated > 0 ? billStated : purchases
   const rest = bill - purchases // carried balance, interest and fees, net of payments received
 
-  const start = parseDate(header.statement_start_date)
+  // Some banks print only the statement date; the first transaction is then the best known start.
+  const firstTxn = txns.map(t => parseDate(t.transaction_date)).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null
+  const start = parseDate(header.statement_start_date) ?? firstTxn
   const end = parseDate(header.statement_end_date)
   const due = parseDate(header.payment_due_date)
   const daysLeft = due ? Math.ceil((due.getTime() - Date.now()) / 86400000) : null

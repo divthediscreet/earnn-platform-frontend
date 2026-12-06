@@ -278,8 +278,14 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
     health.push({ label: 'Last bill', value: full ? 'Paid in full' : paid > 0 ? 'Part paid' : 'Not paid',
       note: full ? 'No interest on purchases. This is the best habit.' : `You paid ${aed(paid)} of ${aed(prev)}. The rest carries interest.`, tone: full ? 'good' : 'bad' })
   }
-  const interest = num(header.interest), fees = num(header.fee_and_other_charges)
-  if (interest > 0 || fees > 0) {
+  // Interest actually paid: the bank's charge less what it credited back (e.g. Wakala profit and bonus, or waived interest)
+  const interestCharged = num(header.interest), rebates = num(header.interest_rebates_aed)
+  const interest = header.interest_net_aed != null ? num(header.interest_net_aed) : interestCharged
+  const fees = num(header.fee_and_other_charges)
+  if (interestCharged > 0 && interest === 0 && fees === 0 && rebates > 0) {
+    health.push({ label: 'Interest & fees', value: 'AED 0',
+      note: `${aed(interestCharged)} profit was charged and ${aed(rebates)} credited back, so nothing net.`, tone: 'good' })
+  } else if (interest > 0 || fees > 0) {
     health.push({ label: 'Interest & fees', value: aed(interest + fees),
       note: interest > 0 ? `Interest alone is about ${aed(interest * 12)} a year at this rate.` : 'Fees charged this statement.', tone: 'bad' })
   } else if (limit > 0) {
