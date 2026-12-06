@@ -1,15 +1,18 @@
 'use client'
 
-// Statement-upload path of /analyse, carried over from the old Analyse page (app/analyse-old):
-// PDF drop zone -> password check -> scan overlay -> review (detected card, category split, top merchants).
+// Statement-upload path of /analyse. Two parts:
+//  - StatementUpload: PDF drop zone -> password check -> scan overlay; hands the parsed result to onParsed.
+//  - StatementReview: the full-page analysis (dashboard, detected card, salary, "find best card"), shown on /analyse/statement.
 // Difference from the old page: the review lists spend per GRANULAR category (the old one rolled it up to
 // the 13 parent categories), and the statement's granular spend_summary feeds the simulator directly.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { uploadStatement, fetchCardDetail, fetchCards, getCardImageUrl } from '@/lib/api'
+import { uploadStatement, fetchCardDetail, getCardImageUrl } from '@/lib/api'
 import { listSimulatorCards, type StatementSpendRow } from '@/lib/wallet-simulator/api'
-import { ParseDataDebug, formatBankName } from './parse-debug'
+import { ParseDataDebug } from './parse-debug'
+import CardSelectionFlow from '@/components/my-benefits/CardSelectionFlow'
 import { SalaryPrompt } from './salary-prompt'
+import { StatementDashboard } from './statement-dashboard'
 import { STATEMENT_CONSENT_VERSION } from '@/lib/statement-consent'
 
 type SummaryRow = { earnn_category_granular_code: string | null; total_spend_aed: number; transaction_count?: number }
@@ -18,6 +21,14 @@ type Merchant = { merchant_name: string; total_spend_aed: number; transaction_co
 export type StatementSubmit = { spend_summary: StatementSpendRow[]; salary_aed: number; currentCardId: string | null }
 
 const TOP_CATEGORIES = 15
+
+/** Long PDF names run off the screen: keep the first 20 characters, then "…" and the extension. */
+const shortFileName = (name: string) => {
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot) : ''
+  const base = dot > 0 ? name.slice(0, dot) : name
+  return base.length > 20 ? `${base.slice(0, 20)}…${ext}` : name
+}
 
 const aed = (n: number) => `AED ${n.toLocaleString('en-AE', { maximumFractionDigits: 0 })}`
 const prettify = (code: string) => code.replace(/[_-]+/g, ' ').trim().replace(/\b\w/g, c => c.toUpperCase())
@@ -92,10 +103,8 @@ function UploadHelp({ code, onChooseAnother, onRetry, onManual, busy }: {
   )
 }
 
-export function StatementUpload({ onSubmit, submitting, submitError, onManual }: {
-  onSubmit: (s: StatementSubmit) => void
-  submitting: boolean
-  submitError: string
+export function StatementUpload({ onParsed, onManual }: {
+  onParsed: (result: any) => void
   onManual?: () => void   // switch the page to manual entry
 }) {
   const [file, setFile] = useState<File | null>(null)
@@ -106,25 +115,9 @@ export function StatementUpload({ onSubmit, submitting, submitError, onManual }:
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState('')
   const [errorCode, setErrorCode] = useState('') // set only when the server rejected the upload
-  const [review, setReview] = useState<any>(null)
-  const [reviewTab, setReviewTab] = useState<'category' | 'merchants'>('category')
-  const [cardInfo, setCardInfo] = useState<{ card_name: string; bank_name?: string } | null>(null)
-  const [salary, setSalary] = useState('')
-  const salaryTouchedRef = useRef(false)
-  const [supportedIds, setSupportedIds] = useState<Set<string> | null>(null) // cards the (cashback) simulator can compare
-  // detected / manually picked current card (the old page's card picker)
-  const [currentCardId, setCurrentCardId] = useState<string | null>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [pickerBanks, setPickerBanks] = useState<string[]>([])
-  const [pickerBank, setPickerBank] = useState('')
-  const [pickerCards, setPickerCards] = useState<any[]>([])
-  const [pickerLoading, setPickerLoading] = useState(false)
-  const [pickerSearch, setPickerSearch] = useState('')
-  const [reviewError, setReviewError] = useState('')
-  const [askSalary, setAskSalary] = useState(false) // friendly prompt instead of an error when salary is empty
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const [consent, setConsent] = useState(false) // explicit consent, unticked by default and reset for every upload
+  const [consent, setConsent] = useState(false) // explicit consent, unticked by default
   const fileReady = !!file && (passwordMode === 'none' || (passwordMode === 'has_password' && password.trim().length > 0))
   const uploadReady = fileReady && consent
   // name the step that is actually still missing, in the order the form asks for them
@@ -140,12 +133,6 @@ export function StatementUpload({ onSubmit, submitting, submitError, onManual }:
     else setError('Please upload a PDF file')
   }, [])
 
-  // Prefill the salary field with the card's minimum salary requirement (dim_cards), unless the user typed their own.
-  const prefillSalary = (minSalary: unknown) => {
-    const v = Number(minSalary)
-    if (!salaryTouchedRef.current && v > 0) setSalary(String(Math.round(v)))
-  }
-
   // Auto-retries once on gateway timeout (the backend may be cold-starting), as the old page did.
   const handleUpload = async (isRetry = false) => {
     if (!consent) return setError('Please tick the consent box to continue')
@@ -159,17 +146,8 @@ export function StatementUpload({ onSubmit, submitting, submitError, onManual }:
       const result = await uploadStatement(file, passwordMode === 'has_password' ? password.trim() : undefined, STATEMENT_CONSENT_VERSION)
       if (result.success) {
         setError('')
-        setReview(result)
-        setReviewTab('category')
-        setCardInfo(null)
-        setCurrentCardId(result.earnn_card_id || null)
-        if (result.earnn_card_id) {
-          try {
-            const d = await fetchCardDetail(result.earnn_card_id)
-            setCardInfo({ card_name: d.card?.card_name, bank_name: d.card?.bank_name })
-            prefillSalary(d.card?.min_salary_aed)
-          } catch { /* banner falls back to the generic text */ }
-        }
+        onParsed(result) // the page opens the full-page analysis; the scan overlay stays until it does
+        return
       } else {
         if (result.error_code === 'PDF_ENCRYPTED_NO_PASSWORD') setPasswordMode('has_password')
         if ((result.error_code === 'GATEWAY_TIMEOUT' || result.error_code === 'GATEWAY_ERROR') && !isRetry) {
@@ -184,248 +162,13 @@ export function StatementUpload({ onSubmit, submitting, submitError, onManual }:
     } catch {
       setErrorCode('GATEWAY_ERROR')
       setError('The upload did not go through. Please check your connection and try again.')
-    } finally { setScanning(false) }
-  }
-
-  useEffect(() => {
-    if (!review || supportedIds) return
-    listSimulatorCards('cashback').then(c => setSupportedIds(new Set(c.map(x => x.card_id)))).catch(() => {})
-  }, [review, supportedIds])
-  const cardUnsupported = !!currentCardId && !!supportedIds && !supportedIds.has(currentCardId)
-
-  // bank list when the picker opens; cards when a bank is chosen
-  useEffect(() => {
-    if (!pickerOpen || pickerBanks.length > 0) return
-    fetchCards({ limit: 200 })
-      .then(d => setPickerBanks(Array.from(new Set<string>((d.cards || []).map((c: any) => c.bank_name).filter(Boolean))).sort() as string[]))
-      .catch(() => {})
-  }, [pickerOpen, pickerBanks.length])
-  useEffect(() => {
-    if (!pickerBank) { setPickerCards([]); setPickerSearch(''); return }
-    setPickerSearch('')
-    setPickerLoading(true)
-    fetchCards({ bank: pickerBank, limit: 100 }).then(d => setPickerCards(d.cards || [])).catch(() => {}).finally(() => setPickerLoading(false))
-  }, [pickerBank])
-
-  const closePicker = () => { setPickerOpen(false); setPickerBank(''); setPickerSearch('') }
-
-  const split = review ? granularSplit(review.spend_summary || []) : []
-  const total = split.reduce((s, r) => s + r.amount, 0)
-  const salaryNum = parseFloat(salary) || 0
-
-  const proceed = (salaryOverride?: number) => {
-    const salaryValue = salaryOverride ?? salaryNum
-    if (total <= 0) return setReviewError('No categorised spend was found in this statement.')
-    if (salaryValue <= 0) { setReviewError(''); return setAskSalary(true) }
-    setReviewError('')
-    onSubmit({
-      spend_summary: (review.spend_summary as SummaryRow[]).map(r => ({
-        earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
-      })),
-      salary_aed: salaryValue,
-      currentCardId: cardUnsupported ? null : currentCardId, // miles-only cards can't be compared in cashback yet
-    })
+    }
+    setScanning(false)
   }
 
   return (
     <>
-      <style>{`
-        @media (max-width: 560px) {
-          .su-banner { flex-wrap: wrap; padding: 12px 14px !important; gap: 10px 12px !important; margin-bottom: 20px !important; }
-          .su-banner-text { flex: 1 1 0; min-width: 0; }
-          .su-banner-btn { width: 100%; }
-          .su-review { padding: 16px !important; }
-        }
-      `}</style>
       {scanning && <PdfScanOverlay />}
-
-      {review ? (
-        <div className="su-review" style={{ background: 'white', borderRadius: 20, border: '1px solid #D6E0F5', padding: 'clamp(18px, 4vw, 40px)', boxShadow: '0 4px 24px rgba(14,55,133,0.08)', marginBottom: 24 }}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
-            <button type="button" onClick={() => { setReview(null); setCurrentCardId(null); setSalary(''); salaryTouchedRef.current = false; setFile(null); setPasswordMode(null); setPassword(''); setConsent(false); setError(''); setReviewError('') }}
-              style={{ background: 'none', border: '1px solid #D6E0F5', borderRadius: 8, padding: '7px 16px', fontSize: 13, fontWeight: 600, color: '#5A6A85', cursor: 'pointer' }}>
-              ← Upload another statement
-            </button>
-          </div>
-
-          <div className="su-banner" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 28, padding: '16px 20px', borderRadius: 12, background: '#EEF3FF', border: '1px solid #D6E0F5' }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={review.earnn_card_id ? getCardImageUrl(review.earnn_card_id) : '/card-dummy.svg'} onError={e => { (e.target as HTMLImageElement).src = '/card-dummy.svg' }} alt="" style={{ width: 64, height: 40, borderRadius: 6, flexShrink: 0, objectFit: 'cover' }} />
-            <div className="su-banner-text" style={{ flex: 1, minWidth: 0 }}>
-              {currentCardId && cardInfo ? (
-                <>
-                  <div style={{ fontSize: 12, color: '#5A6A85', fontWeight: 600, marginBottom: 2 }}>{review.earnn_card_id === currentCardId ? 'WE DETECTED YOUR CARD' : 'YOUR CARD'}</div>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: '#0D1828' }}>{cardInfo.card_name}</div>
-                  {cardInfo.bank_name && <div style={{ fontSize: 13, color: '#5A6A85' }}>{cardInfo.bank_name}</div>}
-                </>
-              ) : currentCardId ? (
-                <div style={{ fontSize: 14, color: '#5A6A85' }}>Loading your card details...</div>
-              ) : (
-                <>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: '#0D1828', marginBottom: 4 }}>We couldn&apos;t identify your card</div>
-                  <div style={{ fontSize: 13, color: '#5A6A85' }}>Add it so we can show how much your card is missing against your best option.</div>
-                </>
-              )}
-            </div>
-            <button className="su-banner-btn" type="button" onClick={() => { setPickerOpen(v => !v); setPickerBank('') }}
-              style={{ flexShrink: 0, padding: '9px 16px', borderRadius: 8, border: '1.5px solid #0E3785', background: 'white', color: '#0E3785', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
-              {currentCardId ? 'Change card' : '+ Add card manually'}
-            </button>
-          </div>
-
-          {cardUnsupported && (
-            <div style={{ marginTop: -16, marginBottom: 24, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
-              We only compare cashback cards for now, so we can&apos;t show how much this card is missing. We&apos;ll still find the best cards for your spend.
-            </div>
-          )}
-
-          {pickerOpen && (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 2200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }} onClick={closePicker}>
-              <div style={{ position: 'absolute', inset: 0, background: 'rgba(7,17,43,0.5)', backdropFilter: 'blur(4px)' }} />
-              <div style={{ position: 'relative', width: '100%', maxWidth: 480, background: 'white', borderRadius: 16, boxShadow: '0 24px 64px rgba(0,0,0,0.25)', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 20px', borderBottom: '1px solid #EEF3FF' }}>
-                  <div>
-                    <div style={{ fontSize: 16, fontWeight: 700, color: '#0D1828' }}>Select your card</div>
-                    <div style={{ fontSize: 12, color: '#9DAEC8', marginTop: 2 }}>Choose bank then pick your card</div>
-                  </div>
-                  <button type="button" onClick={closePicker} aria-label="Close" style={{ background: '#EEF3FF', border: 'none', borderRadius: 8, width: 32, height: 32, cursor: 'pointer', fontSize: 16, color: '#5A6A85' }}>×</button>
-                </div>
-                <div style={{ padding: '14px 20px', borderBottom: '1px solid #EEF3FF' }}>
-                  <select value={pickerBank} onChange={e => setPickerBank(e.target.value)} aria-label="Bank"
-                    style={{ width: '100%', padding: '10px 14px', border: '1.5px solid #D6E0F5', borderRadius: 8, fontSize: 14, color: pickerBank ? '#0D1828' : '#9DAEC8', outline: 'none', background: 'white', cursor: 'pointer' }}>
-                    <option value="">Select bank…</option>
-                    {pickerBanks.map(b => <option key={b} value={b}>{formatBankName(b)}</option>)}
-                  </select>
-                </div>
-                {pickerBank ? (
-                  <>
-                    <div style={{ padding: '10px 20px', borderBottom: '1px solid #EEF3FF', background: '#F8FAFF' }}>
-                      <input type="text" placeholder="Search card name…" value={pickerSearch} onChange={e => setPickerSearch(e.target.value)} autoFocus
-                        style={{ width: '100%', padding: '8px 12px', border: '1.5px solid #D6E0F5', borderRadius: 8, fontSize: 13, outline: 'none', color: '#0D1828', background: 'white', boxSizing: 'border-box' }} />
-                    </div>
-                    <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                      {pickerLoading ? (
-                        <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: '#9DAEC8' }}>Loading cards…</div>
-                      ) : pickerCards.length === 0 ? (
-                        <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: '#9DAEC8' }}>No cards found for this bank</div>
-                      ) : (() => {
-                        const filtered = pickerCards.filter(c => !pickerSearch || c.card_name?.toLowerCase().includes(pickerSearch.toLowerCase()))
-                        return filtered.length === 0
-                          ? <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: '#9DAEC8' }}>No cards match &ldquo;{pickerSearch}&rdquo;</div>
-                          : filtered.map((card, i) => (
-                            <div key={card.earnn_card_id}
-                              onClick={() => { setCurrentCardId(card.earnn_card_id); setCardInfo({ card_name: card.card_name, bank_name: card.bank_name }); prefillSalary(card.min_salary_aed); closePicker() }}
-                              style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 20px', cursor: 'pointer', borderBottom: i < filtered.length - 1 ? '1px solid #EEF3FF' : 'none' }}
-                              onMouseEnter={e => (e.currentTarget.style.background = '#EEF3FF')} onMouseLeave={e => (e.currentTarget.style.background = 'white')}>
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={getCardImageUrl(card.earnn_card_id)} onError={e => { (e.target as HTMLImageElement).src = '/card-dummy.svg' }} alt=""
-                                style={{ width: 72, height: 45, objectFit: 'cover', borderRadius: 6, flexShrink: 0, border: '1px solid #EEF3FF' }} />
-                              <div>
-                                <div style={{ fontSize: 14, fontWeight: 700, color: '#0D1828', lineHeight: 1.3 }}>{card.card_name}</div>
-                                {card.bank_name && <div style={{ fontSize: 12, color: '#9DAEC8', marginTop: 2 }}>{card.bank_name}</div>}
-                              </div>
-                            </div>
-                          ))
-                      })()}
-                    </div>
-                  </>
-                ) : (
-                  <div style={{ padding: '32px 20px', textAlign: 'center', color: '#9DAEC8', fontSize: 13 }}>Select a bank above to see its cards</div>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', background: '#EEF3FF', borderRadius: 12, padding: 4, marginBottom: 24, width: '100%' }}>
-            {([{ key: 'category', label: '📊 Category Split' }, { key: 'merchants', label: '🏪 Top Merchants' }] as const).map(t => (
-              <button type="button" key={t.key} onClick={() => setReviewTab(t.key)} style={{
-                flex: 1, padding: '10px 0', borderRadius: 9, border: 'none', cursor: 'pointer', fontSize: 14, fontWeight: 600,
-                background: reviewTab === t.key ? '#0E3785' : 'transparent', color: reviewTab === t.key ? 'white' : '#5A6A85', transition: 'all 0.2s',
-              }}>{t.label}</button>
-            ))}
-          </div>
-
-          {reviewTab === 'category' && (
-            <div style={{ marginBottom: 32 }}>
-              {split.length === 0 ? (
-                <div style={{ fontSize: 14, color: '#5A6A85' }}>No categorised spend found in this statement.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {split.slice(0, TOP_CATEGORIES).map(s => (
-                    <div key={s.code}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 6, fontSize: 14 }}>
-                        <span style={{ fontWeight: 600, color: '#0D1828' }}>{s.label}</span>
-                        <span style={{ fontWeight: 700, color: '#0E3785', flexShrink: 0 }}>{aed(s.amount)}</span>
-                      </div>
-                      <div style={{ height: 8, borderRadius: 4, background: '#EEF3FF', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${(s.amount / split[0].amount) * 100}%`, background: '#8B2E2E', borderRadius: 4 }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {reviewTab === 'merchants' && (
-            <div style={{ marginBottom: 32 }}>
-              {(review.top_merchants || []).length === 0 ? (
-                <div style={{ fontSize: 14, color: '#5A6A85' }}>No merchant data found in this statement.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {(review.top_merchants as Merchant[]).map((m, i) => (
-                    <div key={m.merchant_name} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', border: '1.5px solid #D6E0F5', borderRadius: 10, background: i % 2 === 0 ? 'white' : '#F8FAFF' }}>
-                      <span style={{ width: 24, height: 24, borderRadius: '50%', background: '#0E3785', color: 'white', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{i + 1}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 700, color: '#0D1828' }}>{m.merchant_name}</div>
-                        <div style={{ fontSize: 12, color: '#5A6A85' }}>{m.transaction_count} transaction{m.transaction_count === 1 ? '' : 's'}</div>
-                      </div>
-                      <div style={{ fontSize: 15, fontWeight: 700, color: '#0E3785', flexShrink: 0 }}>{aed(m.total_spend_aed)}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {total > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 20px', borderRadius: 12, background: '#EEF3FF', border: '1px solid #D6E0F5', marginBottom: 16 }}>
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#5A6A85', letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 2 }}>Total categorised spend</div>
-                <div style={{ fontSize: 13, color: '#9DAEC8' }}>{split.length} categories{split.length > TOP_CATEGORIES ? ` (top ${TOP_CATEGORIES} shown)` : ''} · {review.transaction_count || 0} transactions</div>
-              </div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: '#0E3785', letterSpacing: '-0.5px' }}>{aed(total)}</div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <label className="sim-salary">
-              <span>Monthly salary</span>
-              <div>
-                <b>AED</b>
-                <input type="number" inputMode="numeric" min="0" step="100" placeholder="e.g. 15,000" value={salary}
-                  onChange={e => { salaryTouchedRef.current = true; setSalary(e.target.value) }} aria-label="Monthly salary in AED" />
-              </div>
-            </label>
-          </div>
-
-          {(reviewError || submitError) && <div style={{ background: '#FFF3F0', border: '1px solid #FFD0C8', borderRadius: 8, padding: '12px 16px', color: '#C0392B', fontSize: 14, marginBottom: 20 }}>⚠️ {reviewError || submitError}</div>}
-
-          <button type="button" onClick={() => proceed()} disabled={submitting} style={{
-            width: '100%', padding: '18px', fontSize: 17, fontWeight: 700, border: 'none', borderRadius: 10,
-            background: submitting ? '#6B8EC7' : '#0E3785', color: 'white', cursor: submitting ? 'default' : 'pointer', boxShadow: '0 6px 20px rgba(14,55,133,0.25)',
-          }}>
-            {submitting ? 'Finding your best cards…' : 'Here is your spend — Find the best card for me →'}
-          </button>
-
-          {askSalary && (
-            <SalaryPrompt salary={salary} setSalary={setSalary} onClose={() => setAskSalary(false)}
-              onConfirm={value => { setAskSalary(false); proceed(value) }} />
-          )}
-
-          <ParseDataDebug data={review} />
-        </div>
-      ) : (
         <div style={{ maxWidth: 760, margin: '0 auto 24px', background: 'white', borderRadius: 16, border: '0.5px solid #D6E0F5', padding: '14px 18px', boxShadow: '0 2px 12px rgba(14,55,133,0.06)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             <div
@@ -443,7 +186,7 @@ export function StatementUpload({ onSubmit, submitting, submitError, onManual }:
               <div style={{ flex: 1, minWidth: 0 }}>
                 {file ? (
                   <>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: '#00A67E', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.name}</div>
+                    <div title={file.name} style={{ fontSize: 13, fontWeight: 600, color: '#00A67E', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shortFileName(file.name)}</div>
                     <div style={{ fontSize: 11, color: '#9DAEC8' }}>{(file.size / 1024).toFixed(0)} KB · click to change</div>
                   </>
                 ) : (
@@ -524,10 +267,160 @@ export function StatementUpload({ onSubmit, submitting, submitError, onManual }:
             {scanning ? 'Analysing your statement…' : uploadReady ? 'Analyse my spending →' : missingStep}
           </button>
         </div>
-      )}
     </>
   )
 }
+
+export function StatementReview({ review, onSubmit, submitting, submitError, onBack }: {
+  review: any
+  onSubmit: (s: StatementSubmit) => void
+  submitting: boolean
+  submitError: string
+  onBack: () => void   // "Upload another statement"
+}) {
+  const [cardInfo, setCardInfo] = useState<{ card_name: string; bank_name?: string } | null>(null)
+  const [salary, setSalary] = useState('')
+  const salaryTouchedRef = useRef(false)
+  const [supportedIds, setSupportedIds] = useState<Set<string> | null>(null) // cards the (cashback) simulator can compare
+  // detected / manually picked current card (the old page's card picker)
+  const [currentCardId, setCurrentCardId] = useState<string | null>(review.earnn_card_id || null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [reviewError, setReviewError] = useState('')
+  const [askSalary, setAskSalary] = useState(false) // friendly prompt instead of an error when salary is empty
+
+  // Prefill the salary field with the card's minimum salary requirement (dim_cards), unless the user typed their own.
+  const prefillSalary = (minSalary: unknown) => {
+    const v = Number(minSalary)
+    if (!salaryTouchedRef.current && v > 0) setSalary(String(Math.round(v)))
+  }
+
+  // name of the detected card
+  useEffect(() => {
+    if (!currentCardId) return
+    fetchCardDetail(currentCardId)
+      .then(d => { setCardInfo({ card_name: d.card?.card_name, bank_name: d.card?.bank_name }); prefillSalary(d.card?.min_salary_aed) })
+      .catch(() => { /* banner falls back to the generic text */ })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCardId])
+
+  useEffect(() => {
+    if (supportedIds) return
+    listSimulatorCards('cashback').then(c => setSupportedIds(new Set(c.map(x => x.card_id)))).catch(() => {})
+  }, [supportedIds])
+  const cardUnsupported = !!currentCardId && !!supportedIds && !supportedIds.has(currentCardId)
+
+  const split = granularSplit(review.spend_summary || [])
+  const total = split.reduce((s, r) => s + r.amount, 0)
+  const salaryNum = parseFloat(salary) || 0
+
+  const proceed = (salaryOverride?: number) => {
+    const salaryValue = salaryOverride ?? salaryNum
+    if (total <= 0) return setReviewError('No categorised spend was found in this statement.')
+    if (salaryValue <= 0) { setReviewError(''); return setAskSalary(true) }
+    setReviewError('')
+    onSubmit({
+      spend_summary: (review.spend_summary as SummaryRow[]).map(r => ({
+        earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
+      })),
+      salary_aed: salaryValue,
+      currentCardId: cardUnsupported ? null : currentCardId, // miles-only cards can't be compared in cashback yet
+    })
+  }
+
+  return (
+    <>
+      <style>{`
+        @media (max-width: 560px) {
+          .su-banner { flex-wrap: wrap; padding: 12px 14px !important; gap: 10px 12px !important; margin-bottom: 20px !important; }
+          .su-banner-text { flex: 1 1 0; min-width: 0; }
+          .su-banner-btn { width: 100%; }
+        }
+      `}</style>
+    <div className="su-review" style={{ maxWidth: 1040, margin: '0 auto', padding: 'clamp(12px, 3vw, 28px) 0 40px' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
+        <button type="button" onClick={onBack}
+          style={{ background: 'none', border: '1px solid #D6E0F5', borderRadius: 8, padding: '7px 16px', fontSize: 13, fontWeight: 600, color: '#5A6A85', cursor: 'pointer' }}>
+          ← Upload another statement
+        </button>
+      </div>
+
+      <div className="su-banner" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 28, padding: '16px 20px', borderRadius: 12, background: '#EEF3FF', border: '1px solid #D6E0F5' }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={review.earnn_card_id ? getCardImageUrl(review.earnn_card_id) : '/card-dummy.svg'} onError={e => { (e.target as HTMLImageElement).src = '/card-dummy.svg' }} alt="" style={{ width: 64, height: 40, borderRadius: 6, flexShrink: 0, objectFit: 'cover' }} />
+        <div className="su-banner-text" style={{ flex: 1, minWidth: 0 }}>
+          {currentCardId && cardInfo ? (
+            <>
+              <div style={{ fontSize: 12, color: '#5A6A85', fontWeight: 600, marginBottom: 2 }}>{review.earnn_card_id === currentCardId ? 'WE DETECTED YOUR CARD' : 'YOUR CARD'}</div>
+              <div style={{ fontSize: 17, fontWeight: 700, color: '#0D1828' }}>{cardInfo.card_name}</div>
+              {cardInfo.bank_name && <div style={{ fontSize: 13, color: '#5A6A85' }}>{cardInfo.bank_name}</div>}
+            </>
+          ) : currentCardId ? (
+            <div style={{ fontSize: 14, color: '#5A6A85' }}>Loading your card details...</div>
+          ) : (
+            <>
+              <div style={{ fontSize: 15, fontWeight: 700, color: '#0D1828', marginBottom: 4 }}>We couldn&apos;t identify your card</div>
+              <div style={{ fontSize: 13, color: '#5A6A85' }}>Add it so we can show how much your card is missing against your best option.</div>
+            </>
+          )}
+        </div>
+        <button className="su-banner-btn" type="button" onClick={() => setPickerOpen(true)}
+          style={{ flexShrink: 0, padding: '9px 16px', borderRadius: 8, border: '1.5px solid #0E3785', background: 'white', color: '#0E3785', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+          {currentCardId ? 'Change card' : '+ Add card manually'}
+        </button>
+      </div>
+
+      {cardUnsupported && (
+        <div style={{ marginTop: -16, marginBottom: 24, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
+          We only compare cashback cards for now, so we can&apos;t show how much this card is missing. We&apos;ll still find the best cards for your spend.
+        </div>
+      )}
+
+      {pickerOpen && (
+        <CardSelectionFlow
+          current={[]}
+          maxCards={1}
+          initialBank={review.bank_code || undefined}
+          title="Select your card"
+          subtitle="Choose a bank, then pick the card this statement belongs to."
+          confirmLabel="Use this card"
+          onCancel={() => setPickerOpen(false)}
+          onConfirm={cards => { setCardInfo(null); setCurrentCardId(cards[0].earnn_card_id); setPickerOpen(false) }}
+        />
+      )}
+
+      <StatementDashboard review={review} />
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+        <label className="sim-salary">
+          <span>Monthly salary</span>
+          <div>
+            <b>AED</b>
+            <input type="number" inputMode="numeric" min="0" step="100" placeholder="e.g. 15,000" value={salary}
+              onChange={e => { salaryTouchedRef.current = true; setSalary(e.target.value) }} aria-label="Monthly salary in AED" />
+          </div>
+        </label>
+      </div>
+
+      {(reviewError || submitError) && <div style={{ background: '#FFF3F0', border: '1px solid #FFD0C8', borderRadius: 8, padding: '12px 16px', color: '#C0392B', fontSize: 14, marginBottom: 20 }}>⚠️ {reviewError || submitError}</div>}
+
+      <button type="button" onClick={() => proceed()} disabled={submitting} style={{
+        width: '100%', padding: '18px', fontSize: 17, fontWeight: 700, border: 'none', borderRadius: 10,
+        background: submitting ? '#6B8EC7' : '#0E3785', color: 'white', cursor: submitting ? 'default' : 'pointer', boxShadow: '0 6px 20px rgba(14,55,133,0.25)',
+      }}>
+        {submitting ? 'Finding your best cards…' : 'Here is your spend — Find the best card for me →'}
+      </button>
+
+      {askSalary && (
+        <SalaryPrompt salary={salary} setSalary={setSalary} onClose={() => setAskSalary(false)}
+          onConfirm={value => { setAskSalary(false); proceed(value) }} />
+      )}
+
+      <ParseDataDebug data={review} />
+    </div>
+    </>
+  )
+}
+
 
 /** Full-screen "scanning your PDF" holding screen (same animation as the old Analyse page). */
 function PdfScanOverlay() {
