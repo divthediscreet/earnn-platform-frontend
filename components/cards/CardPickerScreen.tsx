@@ -28,6 +28,8 @@ type Props = {
   maxCards?: number
   /** Optional way out for people who hold no card or want to see the best cards anyway. The label depends on whether anything is ticked. */
   skip?: { labelNone: string; labelSome: string; onSkip: () => void }
+  /** Bank to open on when nothing is ticked yet (e.g. the bank read from a statement). Unknown codes are ignored. */
+  initialBank?: string
 }
 
 const slotsFromPicks = (banks: BankOption[], picks: Record<string, string>): Record<string, string[]> => Object.fromEntries(banks.map(bank => {
@@ -50,13 +52,14 @@ function CardImage({ id }: { id: string }) {
 
 export default function CardPickerScreen({
   banks, cardsByBank, picks, onConfirm, onCancel,
-  title = 'Which cards do you have?', subtitle = 'Choose a bank, then tick the cards you hold.', confirmLabel = 'Done', showMiles = false, error, skip, maxCards,
+  title = 'Which cards do you have?', subtitle = 'Choose a bank, then tick the cards you hold.', confirmLabel = 'Done', showMiles = false, error, skip, maxCards, initialBank,
 }: Props) {
   const [slots, setSlots] = useState<Record<string, string[]>>(() => slotsFromPicks(banks, picks))
   // Open on the first bank that already has a pick; a short list (the Trip Planner's held banks) opens on its first bank.
   const [activeBank, setActiveBank] = useState<string | null>(() => {
     const held = banks.find(bank => (slotsFromPicks(banks, picks)[bank.bank_code] ?? []).length > 0)
-    return held?.bank_code ?? (banks.length <= 4 ? banks[0]?.bank_code ?? null : null)
+    const wanted = initialBank ? banks.find(bank => bank.bank_code === initialBank.trim().toUpperCase()) : undefined
+    return held?.bank_code ?? wanted?.bank_code ?? (banks.length <= 4 ? banks[0]?.bank_code ?? null : null)
   })
   const [query, setQuery] = useState('')
 

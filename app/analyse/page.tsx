@@ -6,8 +6,8 @@ import ExploreStage from '@/components/explore/ExploreStage'
 import heroStyles from '@/components/explore/explore.module.css'
 import { evaluateWallet, recommendWallet, saveSession, SimulatorApiError, useSimulatorSession, type RewardMode, type SimulatorRequest } from '@/lib/wallet-simulator/api'
 import { SPLIT_KEYS, SimulatorStyles, SpendEntryFields, computeAmounts, splitFromAmounts, type SplitState } from '@/components/wallet-simulator/spend-entry'
-import { StatementUpload, type StatementSubmit } from '@/components/wallet-simulator/statement-upload'
-import { ComparisonPopup, buildGapData, type GapData } from '@/components/wallet-simulator/gap-popup'
+import { StatementUpload } from '@/components/wallet-simulator/statement-upload'
+import { saveStatementReview } from '@/lib/statement-review-store'
 import { pingBackend } from '@/lib/api'
 import { ensureProfileLoaded, patchProfile, readProfile } from '@/lib/profile/storage'
 import { SalaryPrompt } from '@/components/wallet-simulator/salary-prompt'
@@ -50,7 +50,6 @@ function SpendForm({ initial }: { initial?: SimulatorRequest }) {
     if (!initial && saved.spend && saved.salary) setConfirmOpen(true)
     else setMode('manual')
   }
-  const [gap, setGap] = useState<GapData | null>(null)
   const [askSalary, setAskSalary] = useState(false) // friendly prompt instead of an error when salary is empty
   const [animCardIds, setAnimCardIds] = useState<string[]>([]) // card images for the holding screen
 
@@ -129,28 +128,6 @@ function SpendForm({ initial }: { initial?: SimulatorRequest }) {
     }
   }
 
-  // Statement path: best wallet + (if the user's card is known) that card on the same spend, then the "reward gap" popup.
-  const submitStatement = async (s: StatementSubmit) => {
-    setError('')
-    setLoading(true)
-    const request: SimulatorRequest = { spend_summary: s.spend_summary, salary_aed: s.salary_aed, reward_mode: 'cashback' }
-    try {
-      const [result, current] = await Promise.all([
-        recommendWallet(request),
-        s.currentCardId ? evaluateWallet(request, [s.currentCardId]).catch(() => null) : Promise.resolve(null),
-      ])
-      saveSession({ request, result })
-      if (current) {
-        setGap(buildGapData(result.recommendation.wallet, current.wallet, result.spend.groups))
-        return // the popup sits on top of the loading screen; its button continues to the result page
-      }
-      router.push('/analyse/result')
-    } catch (e) {
-      setError(e instanceof SimulatorApiError ? e.message : 'Something went wrong. Please try again.')
-      setLoading(false)
-    }
-  }
-
   return (
     <div className="sim-page">
       <div className={heroStyles.page}>
@@ -212,7 +189,7 @@ function SpendForm({ initial }: { initial?: SimulatorRequest }) {
         </div>
 
 
-        {mode === 'upload' && <StatementUpload onSubmit={submitStatement} submitting={loading} submitError={error} onManual={() => { setMode('manual'); setError('') }} />}
+        {mode === 'upload' && <StatementUpload onParsed={r => { saveStatementReview(r); router.push('/analyse/statement') }} onManual={() => { setMode('manual'); setError('') }} />}
 
         {mode === 'manual' && (
           <>
@@ -264,8 +241,6 @@ function SpendForm({ initial }: { initial?: SimulatorRequest }) {
         <CardColumnsLoader cardIds={animCardIds} title="Building your smart wallet…"
           subtitle="Testing every combination of up to three UAE cards against your spending" />
       )}
-
-      {gap && <ComparisonPopup data={gap} onContinue={() => { setGap(null); router.push('/analyse/result') }} />}
 
       <SimulatorStyles />
       <style>{`

@@ -23,6 +23,8 @@ type Props = {
   /** Most cards that can be chosen in total (no limit when omitted). */
   maxCards?: number
   title?: string
+  /** Bank to open on when no card is chosen yet; ignored if unknown. */
+  initialBank?: string
 }
 
 const upper = (code: string) => code.trim().toUpperCase()
@@ -40,7 +42,7 @@ const picksFromCards = (cards: CatalogueCard[]): Record<string, string> => {
   return picks
 }
 
-export default function CardSelectionFlow({ current, onConfirm, onCancel, onSkip, subtitle, confirmLabel, maxCards, title }: Props) {
+export default function CardSelectionFlow({ current, onConfirm, onCancel, onSkip, subtitle, confirmLabel, maxCards, title, initialBank }: Props) {
   const [catalogue, setCatalogue] = useState<CatalogueCard[]>([])
   const [error, setError] = useState('')
 
@@ -80,6 +82,7 @@ export default function CardSelectionFlow({ current, onConfirm, onCancel, onSkip
     picks={picksFromCards(current)}
     title={title ?? "Which cards do you have?"}
     maxCards={maxCards}
+    initialBank={initialBank}
     subtitle={subtitle ?? 'Choose a bank, then tick the cards you own. We’ll show their benefits.'}
     confirmLabel={confirmLabel ?? 'Show my benefits'}
     onConfirm={confirmCards}
