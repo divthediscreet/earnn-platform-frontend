@@ -350,7 +350,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         <div className="su-banner-text" style={{ flex: 1, minWidth: 0 }}>
           {currentCardId && cardInfo ? (
             <>
-              <div style={{ fontSize: 12, color: '#5A6A85', fontWeight: 600, marginBottom: 2 }}>{review.earnn_card_id === currentCardId ? 'WE DETECTED YOUR CARD' : 'YOUR CARD'}</div>
+              <div style={{ fontSize: 12, color: '#5A6A85', fontWeight: 600, marginBottom: 2 }}>{review.earnn_card_id === currentCardId ? (review.statement_header?.card_identification === 'inferred' ? 'WE THINK THIS IS YOUR CARD' : 'WE DETECTED YOUR CARD') : 'YOUR CARD'}</div>
               <div style={{ fontSize: 17, fontWeight: 700, color: '#0D1828' }}>{cardInfo.card_name}</div>
               {cardInfo.bank_name && <div style={{ fontSize: 13, color: '#5A6A85' }}>{cardInfo.bank_name}</div>}
             </>
