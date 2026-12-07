@@ -5,7 +5,7 @@
 // there are exactly N), merchants = top N. Instalment/EMI rows never count as merchants (they live in "Likely recurring").
 
 import { useState } from 'react'
-import { aed, aed2, codeOf, debitOf, fmtDay, groupFor, isInstalment, merchantOf, parseDate, prettify, OTHER_GROUP, INSTALMENT_GROUP, type Txn } from './statement-utils'
+import { aed, aed2, codeOf, debitOf, fmtDay, groupFor, isForeign, isInstalment, merchantOf, parseDate, prettify, OTHER_GROUP, INSTALMENT_GROUP, type Txn } from './statement-utils'
 
 type Bar = { key: string; label: string; amount: number; color: string; icon?: string; folded?: { label: string; amount: number }[] }
 
@@ -52,7 +52,13 @@ function TxnTable({ rows, accent, showMerchant }: { rows: Txn[]; accent: string;
                 <tr key={i} style={{ background: i % 2 ? '#FAFBFF' : 'white' }}>
                   <td style={{ padding: '8px 10px', color: '#5A6A85', whiteSpace: 'nowrap' }}>{d ? fmtDay(d) : '—'}</td>
                   {showMerchant && <td style={{ padding: '8px 10px', color: '#0D1828', fontWeight: 600, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={t.description_raw}>{merchantOf(t)}</td>}
-                  <td style={{ padding: '8px 10px', color: '#0D1828', minWidth: 220, maxWidth: 420, overflowWrap: 'anywhere', lineHeight: 1.4 }}>{t.description_raw || '—'}{t.is_installment ? <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#7A5B00', background: '#FFF8E6', borderRadius: 4, padding: '1px 5px' }}>Instalment</span> : null}</td>
+                  <td style={{ padding: '8px 10px', color: '#0D1828', minWidth: 220, maxWidth: 420, overflowWrap: 'anywhere', lineHeight: 1.4 }}>{t.description_raw || '—'}{t.is_installment ? <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#7A5B00', background: '#FFF8E6', borderRadius: 4, padding: '1px 5px' }}>Instalment</span> : null}
+                    {isForeign(t) && (
+                      <div style={{ marginTop: 3, fontSize: 11, color: '#0E3785', background: '#EEF3FF', borderRadius: 4, padding: '2px 7px', display: 'inline-block' }}>
+                        Transaction in foreign currency: <b>{t.currency_original} {t.amount_original_currency != null ? aed2(Number(t.amount_original_currency)) : ''}</b>
+                      </div>
+                    )}
+                  </td>
                   <td style={{ padding: '8px 10px' }}><span style={{ background: '#EEF3FF', color: CAT_ACCENT, borderRadius: 4, padding: '2px 7px', fontWeight: 600, fontSize: 11, whiteSpace: 'nowrap' }}>{isInstalment(t) ? 'Instalment' : prettify(codeOf(t) === 'unknown' ? 'unmapped' : codeOf(t))}</span></td>
                   <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: accent, whiteSpace: 'nowrap' }}>{aed2(debitOf(t))}</td>
                 </tr>
@@ -71,7 +77,7 @@ function TxnTable({ rows, accent, showMerchant }: { rows: Txn[]; accent: string;
 /** Instalments are their own category; unmapped spend has no category of its own and goes to "Others". */
 const groupOfTxn = (t: Txn) => isInstalment(t) ? INSTALMENT_GROUP : codeOf(t) === 'unknown' ? OTHER_GROUP : groupFor(codeOf(t))
 
-export function SpendBars({ debits, total }: { debits: Txn[]; total: number }) {
+export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[]; total: number; unmappedTotal?: number }) {
   const [sel, setSel] = useState<{ kind: 'cat' | 'mer'; key: string } | null>(null)
   const [catFilter, setCatFilter] = useState('all')
   const toggle = (kind: 'cat' | 'mer') => (key: string) => { setCatFilter('all'); setSel(s => (s && s.kind === kind && s.key === key ? null : { kind, key })) }
@@ -148,6 +154,9 @@ export function SpendBars({ debits, total }: { debits: Txn[]; total: number }) {
           `Top merchants shown cover ${Math.round(merCoverage * 100)}% of your spend.`)}
       </div>
 
+      {unmappedTotal >= 1 && (
+        <div style={{ textAlign: 'center', fontSize: 12, color: '#9DAEC8', padding: '10px 0 0' }}>{aed(unmappedTotal)} of spend could not be matched to a category, so it is left out of these two charts.</div>
+      )}
       {!active ? (
         <div style={{ textAlign: 'center', fontSize: 12, color: '#9DAEC8', padding: '10px 0 0' }}>Tap a bar to see the transactions behind it</div>
       ) : (

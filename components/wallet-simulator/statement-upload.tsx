@@ -278,7 +278,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   submitError: string
   onBack: () => void   // "Upload another statement"
 }) {
-  const [cardInfo, setCardInfo] = useState<{ card_name: string; bank_name?: string } | null>(null)
+  const [cardInfo, setCardInfo] = useState<{ card_name: string; bank_name?: string; forex_fee_pct?: number | null } | null>(null)
   const [salary, setSalary] = useState('')
   const salaryTouchedRef = useRef(false)
   const [supportedIds, setSupportedIds] = useState<Set<string> | null>(null) // cards the (cashback) simulator can compare
@@ -298,7 +298,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   useEffect(() => {
     if (!currentCardId) return
     fetchCardDetail(currentCardId)
-      .then(d => { setCardInfo({ card_name: d.card?.card_name, bank_name: d.card?.bank_name }); prefillSalary(d.card?.min_salary_aed) })
+      .then(d => { setCardInfo({ card_name: d.card?.card_name, bank_name: d.card?.bank_name, forex_fee_pct: d.card?.forex_fee_pct ?? null }); prefillSalary(d.card?.min_salary_aed) })
       .catch(() => { /* banner falls back to the generic text */ })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCardId])
@@ -388,7 +388,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         />
       )}
 
-      <StatementDashboard review={review} />
+      <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <label className="sim-salary">

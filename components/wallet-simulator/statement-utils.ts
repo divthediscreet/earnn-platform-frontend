@@ -3,6 +3,12 @@
 export type Txn = {
   transaction_date?: string; description_raw?: string; merchant_name_clean?: string; parent_merchant?: string
   earnn_category_granular_code?: string | null; debit_amount_aed?: number | null; credit_amount_aed?: number | null; is_installment?: boolean
+  /** purchase | interest_profit | adjustment | payment | fee ... (what the engine decided the row is) */
+  event_type?: string | null
+  /** Original currency of the transaction (AED when none) and its amount in that currency. */
+  currency_original?: string | null; amount_original_currency?: number | null
+  /** Units of the foreign currency per 1 AED, when the bank prints "(1 AED = USD 0.26392)" under the row. */
+  fx_rate_foreign_per_aed?: number | null
 }
 
 export const aed = (n: number) => `AED ${Math.round(n).toLocaleString('en-AE')}`
@@ -44,6 +50,14 @@ export const fmtDay = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric
 export const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 export const merchantOf = (t: Txn) => (t.parent_merchant || t.merchant_name_clean || t.description_raw || 'Unknown').trim()
 export const debitOf = (t: Txn) => Number(t.debit_amount_aed) || 0
+
+/** Rows that are spending: purchases and instalments. Interest / profit (Murabaha), fees, VAT, payments, cash advances and bank
+ *  adjustments (Wakala profit, bonus) are not spending and never feed merchants, categories, habits or recurring charges. */
+export const isSpendTxn = (t: Txn) => { const e = (t.event_type || 'purchase').toLowerCase(); return e === 'purchase' || e.startsWith('instalment') }
+/** A spending row the engine could map to a category. Unmapped rows are never shown as a top merchant or a top category. */
+export const isMapped = (t: Txn) => codeOf(t) !== 'unknown'
+/** The row was made in a currency other than AED. */
+export const isForeign = (t: Txn) => { const c = (t.currency_original || '').trim().toUpperCase(); return !!c && c !== 'AED' }
 
 /** EMI / instalment rows: shown in the recurring section, never as a merchant. */
 export const isInstalment = (t: Txn) => !!t.is_installment || /instal+ment|installment|\bemi\b/i.test(`${t.merchant_name_clean || ''} ${t.parent_merchant || ''} ${t.description_raw || ''}`)
