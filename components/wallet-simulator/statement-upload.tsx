@@ -380,12 +380,6 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         </button>
       </div>
 
-      {cardUnsupported && (
-        <div style={{ marginTop: -16, marginBottom: 24, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
-          We only compare cashback cards for now, so we can&apos;t show how much this card is missing. We&apos;ll still find the best cards for your spend.
-        </div>
-      )}
-
       {pickerOpen && (
         <CardSelectionFlow
           current={[]}
@@ -424,6 +418,12 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
       </div>
 
       {(reviewError || submitError) && <div style={{ background: '#FFF3F0', border: '1px solid #FFD0C8', borderRadius: 8, padding: '12px 16px', color: '#C0392B', fontSize: 14, marginBottom: 20 }}>⚠️ {reviewError || submitError}</div>}
+
+      {cardUnsupported && (
+        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
+          Our card finder compares cashback cards only for now, so your current card is left out of that comparison.
+        </div>
+      )}
 
       <button type="button" onClick={() => proceed()} disabled={submitting} style={{
         width: '100%', padding: '18px', fontSize: 17, fontWeight: 700, border: 'none', borderRadius: 10,
