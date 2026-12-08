@@ -9,26 +9,29 @@ import { aed, aed2, fmtDay, merchantOf, parseDate, prettify, type Txn } from './
 
 type Raw = Txn & { reward_candidate_aed?: number | null }
 
-export function useStatementReport(transactions: Raw[], cardId: string | null) {
+const NO_REFERENCE = 'The reward estimate for this statement is not available. Please upload it again.'
+
+/** A result is shown only for the exact context it was calculated for: this statement's dataset, this card, this view. */
+export function useStatementReport(statementRef: string | null, transactions: Raw[], cardId: string | null) {
   const [mode, setMode] = useState<'cashback' | 'miles'>('cashback')
-  const rows = useMemo(() => transactions
-    .filter(t => Number(t.reward_candidate_aed) > 0)
-    .map(t => ({ transaction_id: t.transaction_id ?? null, amount_aed: Number(t.reward_candidate_aed), earnn_category_granular_code: t.earnn_category_granular_code ?? null })),
-    [transactions])
+  const hasSpend = useMemo(() => transactions.some(t => Number(t.reward_candidate_aed) > 0), [transactions])
   const [state, setState] = useState<{ key: string; report: StatementReport | null; error: string }>({ key: '', report: null, error: '' })
-  const key = `${cardId}|${mode}`
+  const wanted = !!statementRef && !!cardId && hasSpend
+  const key = JSON.stringify([statementRef, cardId, mode])
 
   useEffect(() => {
-    if (!cardId || rows.length === 0) return
+    if (!statementRef || !cardId || !hasSpend) return
     const ctrl = new AbortController()
-    statementReport(cardId, rows, mode, ctrl.signal)
-      .then(report => setState({ key, report, error: '' }))
-      .catch(e => { if (e?.name !== 'AbortError') setState({ key, report: null, error: e?.message || 'The reward estimate could not be completed.' }) })
-    return () => ctrl.abort()
-  }, [cardId, rows, mode, key])
+    let live = true   // a response for a context the user has left is dropped, even if it was already on its way
+    statementReport(statementRef, cardId, mode, ctrl.signal)
+      .then(report => { if (live) setState({ key, report, error: '' }) })
+      .catch(e => { if (live && e?.name !== 'AbortError') setState({ key, report: null, error: e?.message || 'The reward estimate could not be completed.' }) })
+    return () => { live = false; ctrl.abort() }
+  }, [statementRef, cardId, mode, hasSpend, key])
 
-  const current = state.key === key
-  return { report: current ? state.report : null, error: current ? state.error : '', loading: !!cardId && rows.length > 0 && !current, hasSpend: rows.length > 0, setMode }
+  const current = wanted && state.key === key
+  const error = current ? state.error : !statementRef && !!cardId && hasSpend ? NO_REFERENCE : ''
+  return { report: current ? state.report : null, error, loading: wanted && !current, hasSpend, setMode }
 }
 
 const num = (n: number) => (Math.abs(n) >= 100 ? Math.round(n).toLocaleString('en-AE') : aed2(n))

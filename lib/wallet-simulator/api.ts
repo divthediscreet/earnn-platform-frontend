@@ -182,7 +182,7 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promi
     try {
       const data = await res.json()
       const detail = data?.detail
-      if (res.status === 422 && detail?.message) message = detail.message
+      if ((res.status === 422 || String(detail?.code || '').startsWith('statement_ref_')) && detail?.message) message = detail.message
     } catch { /* keep the generic message */ }
     throw new SimulatorApiError(res.status, message)
   }
@@ -424,11 +424,7 @@ export type StatementReport = {
   transactions: StatementReportTxn[]
 }
 
-export function statementReport(
-  cardId: string,
-  transactions: { transaction_id: string | null; amount_aed: number; earnn_category_granular_code: string | null }[],
-  rewardMode: RewardMode,
-  signal?: AbortSignal,
-) {
-  return post<StatementReport>('/api/simulator/statement-report', { card_id: cardId, reward_mode: rewardMode, transactions }, signal)
+/** `statementRef` is the signed dataset reference the upload returned; the server accepts no amounts or categories. */
+export function statementReport(statementRef: string, cardId: string, rewardMode: RewardMode, signal?: AbortSignal) {
+  return post<StatementReport>('/api/simulator/statement-report', { statement_ref: statementRef, card_id: cardId, reward_mode: rewardMode }, signal)
 }

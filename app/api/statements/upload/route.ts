@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 // Override Next.js default 30s timeout for this route
 export const maxDuration = 120
 
-const RAILWAY_URL = 'https://earnn-platform-production.up.railway.app/api/statements/upload'
+// Same backend as every other /api call (next.config.ts). The reward report only accepts the reference its own backend signed,
+// so an upload must never go to a different one.
+const UPLOAD_URL = `${(process.env.EARNN_BACKEND_ORIGIN || 'https://earnn-platform-production.up.railway.app').replace(/\/$/, '')}/api/statements/upload`
 
 export async function POST(req: NextRequest) {
   let formData: FormData
@@ -14,7 +16,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const res = await fetch(RAILWAY_URL, {
+    const res = await fetch(UPLOAD_URL, {
       method: 'POST',
       body: formData,
       signal: AbortSignal.timeout(115_000),

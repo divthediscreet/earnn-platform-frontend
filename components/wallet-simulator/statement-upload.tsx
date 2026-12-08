@@ -299,9 +299,11 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   // name of the detected card
   useEffect(() => {
     if (!currentCardId) return
+    let live = true   // a slow answer for the previous card must not overwrite the current card's name
     fetchCardDetail(currentCardId)
-      .then(d => { setCardInfo({ card_name: d.card?.card_name, bank_name: d.card?.bank_name, forex_fee_pct: d.card?.forex_fee_pct ?? null }); prefillSalary(d.card?.min_salary_aed) })
+      .then(d => { if (!live) return; setCardInfo({ card_name: d.card?.card_name, bank_name: d.card?.bank_name, forex_fee_pct: d.card?.forex_fee_pct ?? null }); prefillSalary(d.card?.min_salary_aed) })
       .catch(() => { /* banner falls back to the generic text */ })
+    return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCardId])
 
@@ -312,7 +314,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   const cardUnsupported = !!currentCardId && !!supportedIds && !supportedIds.has(currentCardId)
 
   const [view, setView] = useState<'spending' | 'rewards'>('spending')
-  const rewards = useStatementReport(review.transactions_raw || NO_ROWS, currentCardId)
+  const rewards = useStatementReport(review.statement_ref || null, review.transactions_raw || NO_ROWS, currentCardId)
 
   // shared header for both views: the printed statement period
   const periodStart = parseDate(review.statement_header?.statement_start_date)

@@ -59,7 +59,8 @@ export default function StatementAnalysisPage() {
         <h1 style={{ margin: '4px 0 0', fontSize: 'clamp(24px, 5vw, 32px)', fontWeight: 800, color: '#0D1828', letterSpacing: '-0.5px' }}>Here is how you spend</h1>
       </div>
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 16px' }}>
-        <StatementReview review={review} onSubmit={submitStatement} submitting={loading} submitError={error}
+        {/* keyed by the statement: a different statement starts with fresh card, tab and reward state */}
+        <StatementReview key={String(review.statement_ref || review.document_key || '')} review={review} onSubmit={submitStatement} submitting={loading} submitError={error}
           onBack={() => { clearStatementReview(); router.push('/find-my-best-cards') }} />
       </div>
 
