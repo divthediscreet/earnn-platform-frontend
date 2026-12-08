@@ -13,6 +13,8 @@ import { ParseDataDebug } from './parse-debug'
 import CardSelectionFlow from '@/components/my-benefits/CardSelectionFlow'
 import { SalaryPrompt } from './salary-prompt'
 import { StatementDashboard } from './statement-dashboard'
+import { parseDate, fmtDay } from './statement-utils'
+import { RewardIntelligence, useStatementReport } from './statement-rewards'
 import { STATEMENT_CONSENT_VERSION } from '@/lib/statement-consent'
 
 type SummaryRow = { earnn_category_granular_code: string | null; total_spend_aed: number; transaction_count?: number }
@@ -20,7 +22,7 @@ type Merchant = { merchant_name: string; total_spend_aed: number; transaction_co
 
 export type StatementSubmit = { spend_summary: StatementSpendRow[]; salary_aed: number; currentCardId: string | null }
 
-const TOP_CATEGORIES = 15
+const NO_ROWS: never[] = []
 
 /** Long PDF names run off the screen: keep the first 20 characters, then "…" and the extension. */
 const shortFileName = (name: string) => {
@@ -309,6 +311,14 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   }, [supportedIds])
   const cardUnsupported = !!currentCardId && !!supportedIds && !supportedIds.has(currentCardId)
 
+  const [view, setView] = useState<'spending' | 'rewards'>('spending')
+  const rewards = useStatementReport(review.transactions_raw || NO_ROWS, currentCardId)
+
+  // shared header for both views: the printed statement period
+  const periodStart = parseDate(review.statement_header?.statement_start_date)
+  const periodEnd = parseDate(review.statement_header?.statement_end_date)
+  const periodText = periodStart && periodEnd ? `${fmtDay(periodStart)} – ${fmtDay(periodEnd)} ${periodEnd.getFullYear()}` : null
+
   const split = granularSplit(review.spend_summary || [])
   const total = split.reduce((s, r) => s + r.amount, 0)
   const salaryNum = parseFloat(salary) || 0
@@ -359,9 +369,10 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
           ) : (
             <>
               <div style={{ fontSize: 15, fontWeight: 700, color: '#0D1828', marginBottom: 4 }}>We couldn&apos;t identify your card</div>
-              <div style={{ fontSize: 13, color: '#5A6A85' }}>Add it so we can show how much your card is missing against your best option.</div>
+              <div style={{ fontSize: 13, color: '#5A6A85' }}>Add it to see what it earned on this statement.</div>
             </>
           )}
+          {periodText && <div style={{ fontSize: 12, color: '#5A6A85', marginTop: 4 }}>Statement period: {periodText}</div>}
         </div>
         <button className="su-banner-btn" type="button" onClick={() => setPickerOpen(true)}
           style={{ flexShrink: 0, padding: '9px 16px', borderRadius: 8, border: '1.5px solid #0E3785', background: 'white', color: '#0E3785', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
@@ -388,7 +399,18 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         />
       )}
 
-      <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} />
+      <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+        {([['spending', 'Spending'], ['rewards', 'Rewards']] as const).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)}
+            style={{ flex: 1, padding: '11px', borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: 'pointer', border: `1.5px solid ${view === key ? '#0E3785' : '#D6E0F5'}`, background: view === key ? '#0E3785' : 'white', color: view === key ? 'white' : '#5A6A85' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'spending'
+        ? <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} />
+        : <RewardIntelligence state={rewards} transactions={review.transactions_raw || NO_ROWS} cardKnown={!!currentCardId} onPickCard={() => setPickerOpen(true)} />}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <label className="sim-salary">
@@ -415,7 +437,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
           onConfirm={value => { setAskSalary(false); proceed(value) }} />
       )}
 
-      <ParseDataDebug data={review} />
+      <ParseDataDebug data={review} report={rewards.report} />
     </div>
     </>
   )

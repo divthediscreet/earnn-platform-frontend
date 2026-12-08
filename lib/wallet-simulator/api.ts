@@ -393,3 +393,42 @@ export function loadSession(): SimulatorSession | null {
     return null
   }
 }
+
+// ---------------------------------------------------------------- statement reward report (the user's own card)
+export type RewardGroupKey = 'accelerated' | 'base' | 'penalized'
+export type StatementReportGroup = {
+  key: RewardGroupKey; count: number; spend_aed: number; share_of_shown: number; reward: number; points: number | null; effective_rate: number
+  categories: { code: string; count: number; spend_aed: number; reward: number; points: number | null }[]
+}
+export type StatementReportCap = {
+  kind: 'category' | 'card'; label: string; limit: number; used: number; used_pct: number; reached: boolean
+  limit_points: number | null; used_points: number | null
+}
+export type StatementReportTxn = {
+  transaction_id: string; category: string; amount_aed: number; group: RewardGroupKey | null; excluded: boolean; rate: number; reduced: boolean
+  rule: string | null; condition: string | null; merchant_list: string | null; cap_reached: boolean
+  reward_before_caps: number; reward: number; points: number | null
+}
+/** Every `reward` figure is in the view's own unit: AED in the 'aed' view, miles in the 'miles' view. */
+export type StatementReport = {
+  card_id: string; card_name: string; program_type: string; programme: string | null
+  view: 'aed' | 'miles'; available_views: ('aed' | 'miles')[]
+  total_reward: number; total_points: number | null; points_per_aed: number | null
+  eligible_spend_aed: number; shown_spend_aed: number; total_spend_aed: number; spend_band_aed: string
+  other_spend_reward: number; other_spend_points: number | null
+  reward_limited_by_caps: number; reward_limited_by_caps_points: number | null
+  card_cap_shared_proportionally: boolean
+  groups: StatementReportGroup[]
+  reduced: { count: number; spend_aed: number; categories: string[] } | null
+  caps: StatementReportCap[]
+  transactions: StatementReportTxn[]
+}
+
+export function statementReport(
+  cardId: string,
+  transactions: { transaction_id: string | null; amount_aed: number; earnn_category_granular_code: string | null }[],
+  rewardMode: RewardMode,
+  signal?: AbortSignal,
+) {
+  return post<StatementReport>('/api/simulator/statement-report', { card_id: cardId, reward_mode: rewardMode, transactions }, signal)
+}

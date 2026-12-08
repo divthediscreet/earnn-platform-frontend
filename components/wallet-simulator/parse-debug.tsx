@@ -3,6 +3,7 @@
 // Bank-name formatter and the raw parse-data panel, carried over from the old Analyse page (app/analyse-old).
 
 import { useState } from 'react'
+import type { StatementReport } from '@/lib/wallet-simulator/api'
 
 const BANK_ABBREV: Record<string, string> = {
   'Emirates NBD':                        'ENBD',
@@ -47,7 +48,7 @@ const HEADER_LABELS: Record<string, string> = {
   debit_reconciliation_ratio: 'Debit Recon Ratio', credit_reconciliation_ratio: 'Credit Recon Ratio',
 }
 
-export function ParseDataDebug({ data }: { data: any }) {
+export function ParseDataDebug({ data, report }: { data: any; report?: StatementReport | null }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'header' | 'transactions'>('header')
 
@@ -55,6 +56,8 @@ export function ParseDataDebug({ data }: { data: any }) {
 
   const header: Record<string, any> = data.statement_header || {}
   const transactions: any[] = data.transactions_raw || []
+  const rewardById = new Map((report?.transactions || []).map(t => [t.transaction_id, t]))
+  const groupSum = (report?.groups || []).reduce((s, g) => s + g.reward, 0)
 
   return (
     <div style={{ marginTop: 24, borderTop: '1px dashed #D6E0F5', paddingTop: 16 }}>
@@ -115,13 +118,18 @@ export function ParseDataDebug({ data }: { data: any }) {
           {/* Transactions tab */}
           {tab === 'transactions' && (
             <div style={{ overflowX: 'auto' }}>
+              {report && (
+                <div style={{ padding: '10px 16px', fontSize: 12, fontFamily: 'monospace', color: '#0D1828' }}>
+                  Rewards in {report.view === 'miles' ? 'miles' : 'AED'}: groups {groupSum.toFixed(2)} + other spend {report.other_spend_reward.toFixed(2)} = {(groupSum + report.other_spend_reward).toFixed(2)} · top view {report.total_reward.toFixed(2)} · spend in groups AED {report.shown_spend_aed} of AED {report.total_spend_aed}
+                </div>
+              )}
               {transactions.length === 0 ? (
                 <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: '#9DAEC8' }}>No transactions found</div>
               ) : (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
                     <tr style={{ background: '#EEF3FF' }}>
-                      {['#', 'Date', 'Description', 'Merchant (clean)', 'Category', 'Debit AED', 'Credit AED', 'Instalment'].map(h => (
+                      {['#', 'Date', 'Description', 'Merchant (clean)', 'Category', 'Debit AED', 'Credit AED', 'Instalment', 'Currency group', 'Industry', 'Reward group', 'Rate', 'Before caps', 'Reward', 'Cap reached', 'Condition'].map(h => (
                         <th key={h} style={{ padding: '8px 10px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#5A6A85', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', borderBottom: '1px solid #D6E0F5' }}>{h}</th>
                       ))}
                     </tr>
@@ -145,6 +153,12 @@ export function ParseDataDebug({ data }: { data: any }) {
                           {t.credit_amount_aed ? t.credit_amount_aed.toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
                         </td>
                         <td style={{ padding: '7px 10px', textAlign: 'center', color: '#9DAEC8' }}>{t.is_installment ? '✅' : ''}</td>
+                        {(() => {
+                          const r = rewardById.get(t.transaction_id)
+                          const cells = [t.currency_group, t.industry_category_code, r ? (r.group ?? (r.excluded ? 'excluded' : 'not grouped')) : null,
+                            r ? Number(r.rate.toFixed(6)) : null, r ? r.reward_before_caps : null, r ? r.reward : null, r?.cap_reached ? 'yes' : '', r?.condition]
+                          return cells.map((v, j) => <td key={j} style={{ padding: '7px 10px', color: '#5A6A85', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>{v ?? '—'}</td>)
+                        })()}
                       </tr>
                     ))}
                   </tbody>
