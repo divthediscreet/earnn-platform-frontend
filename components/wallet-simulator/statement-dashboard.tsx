@@ -6,7 +6,7 @@
 // simulator receives); drill-down rows come from transactions_raw.
 
 import { useMemo, useState } from 'react'
-import { aed, aed2, prettify, groupFor, OTHER_GROUP, parseDate, fmtDay, dayKey, merchantOf, isInstalment, isSpendTxn, isMapped, debitOf, type Txn } from './statement-utils'
+import { aed, aed2, prettify, groupFor, OTHER_GROUP, parseDate, fmtDay, dayKey, merchantOf, isInstalment, isSpendTxn, debitOf, type Txn } from './statement-utils'
 import { ForeignSection } from './statement-foreign'
 import { HabitsSection } from './statement-habits'
 import { SpendBars } from './statement-bars'
@@ -56,9 +56,6 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
     // Only spending counts: interest / profit, fees and payments are dropped (credits stay for the bill summary).
     const spendTxns = txns.filter(t => debitOf(t) <= 0 || isSpendTxn(t))
     const debits = spendTxns.filter(t => debitOf(t) > 0)
-    // Top merchants and top categories use only rows that were mapped (instalments are their own category).
-    const ranked = debits.filter(t => isInstalment(t) || isMapped(t))
-    const unmappedTotal = debits.filter(t => !(isInstalment(t) || isMapped(t))).reduce((s, t) => s + debitOf(t), 0)
     const byCatTxns = new Map<string, Txn[]>()
     for (const t of debits) {
       const code = (t.earnn_category_granular_code || 'unknown').trim().toLowerCase()
@@ -121,10 +118,10 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
     const fees = (Number(header.interest) || 0) + (Number(header.fee_and_other_charges) || 0)
     const instalments = debits.filter(t => t.is_installment).reduce((s, t) => s + (t.debit_amount_aed || 0), 0)
 
-    return { total, spendTxns, ranked, unmappedTotal, debits, debitsTotal: debits.reduce((x, t) => x + (t.debit_amount_aed || 0), 0), groupList, byCatTxns, merchants, series, dow, spanDays, start, end, biggest, credits, fees, instalments, nDebits: debits.length || Number(review.transaction_count) || 0 }
+    return { total, spendTxns, debits, debitsTotal: debits.reduce((x, t) => x + (t.debit_amount_aed || 0), 0), groupList, byCatTxns, merchants, series, dow, spanDays, start, end, biggest, credits, fees, instalments, nDebits: debits.length || Number(review.transaction_count) || 0 }
   }, [summary, txns, header, review.transaction_count])
 
-  const { total, spendTxns, ranked, unmappedTotal, debits, debitsTotal, groupList, byCatTxns, merchants, series, dow, spanDays, start, end, biggest, credits, fees, instalments, nDebits } = data
+  const { total, spendTxns, debits, debitsTotal, groupList, byCatTxns, merchants, series, dow, spanDays, start, end, biggest, credits, fees, instalments, nDebits } = data
   if (total <= 0) return <div style={{ fontSize: 14, color: '#5A6A85', marginBottom: 24 }}>No categorised spend found in this statement.</div>
 
   const peakDay = series.reduce((m, d) => Math.max(m, d.amount), 0)
@@ -153,7 +150,7 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
       <HabitsSection txns={spendTxns} header={header} start={start} end={end} />
 
       {/* 3. top categories + top merchants (equal bar counts, one shared detail panel) */}
-      <SpendBars debits={ranked} total={ranked.reduce((s, t) => s + debitOf(t), 0)} unmappedTotal={unmappedTotal} />
+      <SpendBars debits={debits} total={debitsTotal} />
 
       {/* 3b. spend in foreign currencies, with the FX fee it probably carried */}
       <ForeignSection debits={debits} fxFeePct={fxFeePct} cardKnown={!!cardKnown} />

@@ -15,6 +15,7 @@ export function StatementSummary({ txns, header }: { txns: Txn[]; header: Record
   const instalments = debits.filter(isInstalment).reduce((s, t) => s + debitOf(t), 0)
   const purchases = debits.reduce((s, t) => s + debitOf(t), 0)
   const newSpend = purchases - instalments
+  const count = debits.length - debits.filter(isInstalment).length
 
   const billStated = num(header.total_amount_due_aed) || num(header.outstanding_current_balance)
   const bill = billStated > 0 ? billStated : purchases
@@ -44,7 +45,7 @@ export function StatementSummary({ txns, header }: { txns: Txn[]; header: Record
         <div style={cell}>
           <div style={label}>New spend</div>
           <div style={value}>{aed(newSpend)}</div>
-          <div style={note}>{purchases > 0 ? `${Math.round((newSpend / purchases) * 100)}% of purchases` : ' '}</div>
+          <div style={note}>{count > 0 ? `${count} purchase${count === 1 ? '' : 's'} · average ${aed(newSpend / count)}` : ' '}</div>
         </div>
         <div style={cell}>
           <div style={label}>Instalments</div>

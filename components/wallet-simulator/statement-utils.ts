@@ -9,14 +9,24 @@ export type Txn = {
   currency_original?: string | null; amount_original_currency?: number | null
   /** Units of the foreign currency per 1 AED, when the bank prints "(1 AED = USD 0.26392)" under the row. */
   fx_rate_foreign_per_aed?: number | null
+  /** domestic | eu_uk | non_eu_uk | unknown */
+  currency_group?: string | null
+  /** What the merchant sells, kept even when a foreign purchase is counted as International. */
+  industry_category_code?: string | null
+  /** Source row on the statement, used to join a row to its reward. */
+  transaction_id?: string | null
+  /** An instalment whose purchase is on this same statement. */
+  duplicate_instalment?: boolean
 }
 
 export const aed = (n: number) => `AED ${Math.round(n).toLocaleString('en-AE')}`
 export const aed2 = (n: number) => n.toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-export const prettify = (code: string) => code.replace(/[_-]+/g, ' ').trim().replace(/\b\w/g, c => c.toUpperCase())
+const CODE_LABELS: Record<string, string> = { int_eu_uk: 'International (EU/UK)', int_non_eu_uk: 'International (other)' }
+export const prettify = (code: string) => CODE_LABELS[code] ?? code.replace(/[_-]+/g, ' ').trim().replace(/\b\w/g, c => c.toUpperCase())
 
 // Granular codes are too fine-grained to read at a glance, so they roll up into everyday groups.
 export const GROUPS: { key: string; label: string; icon: string; color: string; test: RegExp }[] = [
+  { key: 'international', label: 'International', icon: '🌍', color: '#4A5FC1', test: /^int_(non_)?eu_uk$/ },
   { key: 'groceries', label: 'Groceries', icon: '🛒', color: '#2E7D5B', test: /grocer|supermarket|hypermarket|convenience|butcher|bakery/ },
   { key: 'dining', label: 'Dining & Delivery', icon: '🍽️', color: '#D9822B', test: /qsr|restaurant|food|cafe|coffee|catering|dining|bar_|pub/ },
   { key: 'transport', label: 'Transport & Fuel', icon: '⛽', color: '#3B6FD4', test: /fuel|taxi|transit|parking|toll|ride|metro|car_|automobile|salik|petrol|ev_/ },
@@ -51,10 +61,11 @@ export const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDa
 export const merchantOf = (t: Txn) => (t.parent_merchant || t.merchant_name_clean || t.description_raw || 'Unknown').trim()
 export const debitOf = (t: Txn) => Number(t.debit_amount_aed) || 0
 
-/** Rows that are spending: purchases and instalments. Interest / profit (Murabaha), fees, VAT, payments, cash advances and bank
- *  adjustments (Wakala profit, bonus) are not spending and never feed merchants, categories, habits or recurring charges. */
-export const isSpendTxn = (t: Txn) => { const e = (t.event_type || 'purchase').toLowerCase(); return e === 'purchase' || e.startsWith('instalment') }
-/** A spending row the engine could map to a category. Unmapped rows are never shown as a top merchant or a top category. */
+/** Rows that are spending: purchases and instalment repayments. Interest / profit (Murabaha), fees (instalment fees too), VAT,
+ *  payments, cash advances and bank adjustments (Wakala profit, bonus) are not spending. An instalment of a purchase that is on
+ *  this statement is not counted a second time. */
+export const isSpendTxn = (t: Txn) => { const e = (t.event_type || 'purchase').toLowerCase(); return e === 'purchase' || (e === 'instalment_repayment' && !t.duplicate_instalment) }
+/** A spending row the engine could map to a category. Unmapped rows are never a named merchant or category: they sit in Others. */
 export const isMapped = (t: Txn) => codeOf(t) !== 'unknown'
 /** The row was made in a currency other than AED. */
 export const isForeign = (t: Txn) => { const c = (t.currency_original || '').trim().toUpperCase(); return !!c && c !== 'AED' }

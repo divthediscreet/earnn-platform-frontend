@@ -19,7 +19,7 @@ export function detectRecurring(debits: Txn[]): Item[] {
   }
   // 3. telecom / utility style bills
   for (const t of rest) {
-    if (/telecom|mobile|internet|utilit|electric|water|insurance/.test(codeOf(t))) put({ name: merchantOf(t), amount: debitOf(t), badge: 'Possible monthly bill', tone: 'possible' })
+    if (/telecom|mobile|internet|utilit|electric|water|insurance/.test(codeOf(t))) put({ name: merchantOf(t), amount: debitOf(t), badge: 'Possible regular bill', tone: 'possible' })
   }
   // 4. same merchant, same amount, repeated (everyday spend groups excluded)
   const seen = new Map<string, Txn[]>()
@@ -47,7 +47,7 @@ export function RecurringSection({ debits }: { debits: Txn[] }) {
     <section style={{ background: 'white', border: '1px solid #D6E0F5', borderRadius: 16, padding: 'clamp(14px, 3vw, 22px)', marginBottom: 16 }}>
       <style>{`.sr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }`}</style>
       <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0D1828' }}>Likely recurring charges</h3>
-      <div style={{ fontSize: 12, color: '#5A6A85', margin: '2px 0 14px' }}>Detected from merchant pattern and merchant type. Worth checking you still want each one.</div>
+      <div style={{ fontSize: 12, color: '#5A6A85', margin: '2px 0 14px' }}>Likely from the merchant and its type. One statement cannot show that a charge repeats.</div>
       <div className="sr-grid">
         {items.map(i => (
           <div key={i.name} style={{ border: '1px solid #D6E0F5', borderRadius: 10, padding: '9px 11px', display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
@@ -61,7 +61,7 @@ export function RecurringSection({ debits }: { debits: Txn[] }) {
         ))}
       </div>
       <div style={{ marginTop: 14, background: '#F8FAFF', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#0D1828' }}>
-        Recurring charges total: <b>{aed(total)}</b> in this statement{total > 0 ? <span style={{ color: '#5A6A85' }}> (about {aed(total * 12)} a year if they repeat every month)</span> : null}
+        Recurring charges total: <b>{aed(total)}</b> in this statement
       </div>
     </section>
   )

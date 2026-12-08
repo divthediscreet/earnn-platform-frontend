@@ -1,12 +1,12 @@
 'use client'
 
 // "Your money habits": behavioural read-out of a parsed statement. Every habit is one observation with one number,
-// a plain-language meaning, and (where it applies) an earnn tip. Habits only appear when the signal is strong enough.
+// and a plain-language meaning. Habits only appear when the signal is strong enough.
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { aed, codeOf, dayKey, debitOf, fmtDay, groupFor, isInstalment, merchantOf, parseDate, type Txn } from './statement-utils'
 
-type Habit = { key: string; icon: string; title: string; stat: string; body: string; viz?: ReactNode; tip?: string; strength: number; tone?: 'warn' | 'good' }
+type Habit = { key: string; icon: string; title: string; stat: string; body: string; viz?: ReactNode; strength: number; tone?: 'warn' | 'good' }
 type Health = { label: string; value: string; note: string; tone: 'good' | 'warn' | 'bad' | 'neutral'; gauge?: number }
 
 const NAVY = '#0E3785'
@@ -48,11 +48,6 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
   const calendar: Date[] = []
   if (s0 && spanDays > 0 && spanDays <= 62) for (let i = 0; i < spanDays; i++) calendar.push(new Date(s0.getFullYear(), s0.getMonth(), s0.getDate() + i))
 
-  // group shares (by amount)
-  const groupAmt = new Map<string, number>()
-  for (const t of debits) groupAmt.set(groupFor(codeOf(t)).key, (groupAmt.get(groupFor(codeOf(t)).key) ?? 0) + debitOf(t))
-  const gShare = (k: string) => (groupAmt.get(k) ?? 0) / total
-
   // ---- timing ----
   let thirds: [number, number, number] | null = null
   let weekShares: { mon_thu: number; fri: number; sat_sun: number } | null = null
@@ -92,10 +87,9 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
         title: hot === 0 ? 'You spend early in the month' : hot === 2 ? 'You spend late in the month' : 'You spend mid-month',
         stat: pct(thirds[hot]),
         body: hot === 0
-          ? `of your spend happens in the first 10 days of the month, a pattern that often follows payday. The rest of the month runs much lighter.`
+          ? `of your spend happens in the first 10 days of the month. The rest of the month runs much lighter.`
           : `of your spend lands in ${hot === 2 ? 'the last third' : 'the middle'} of the month, more than the calendar alone would suggest.`,
         viz: <Segments parts={parts} />,
-        tip: hot === 0 ? 'Bonus-category caps reset monthly, so a card with generous early-month caps suits you.' : undefined,
         strength: Math.min(1, (ratio[hot] - 1) / 1.2 + 0.25),
       })
     }
@@ -121,7 +115,6 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
           { label: 'Friday', share: fri, color: '#6F93D6' },
           { label: 'Sat–Sun', share: sat_sun, color: NAVY },
         ]} />,
-        tip: heavy && gShare('dining') >= 0.15 ? 'Weekend spend is mostly dining, so a card with strong restaurant rewards pays off most.' : undefined,
         strength: heavy ? Math.min(1, weekend + 0.1) : light ? 0.45 : Math.min(1, fri * 2),
       })
     }
@@ -138,7 +131,6 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
     habits.push({
       key: 'micro', icon: '☕', title: 'Small swipes add up', stat: aed(microSum),
       body: `across ${micro.length} purchases under AED ${MICRO}, ${pct(micro.length / debits.length)} of all your swipes. Most often at ${tm}${tc > 2 ? ` (${tc}×)` : ''}. Each feels like nothing, together they are ${pct(microSum / total)} of your month.`,
-      tip: 'Small purchases rarely hit a reward cap, so a flat-rate card often beats a category-bonus card here.',
       strength: Math.min(1, micro.length / debits.length + 0.2),
     })
   }
@@ -170,7 +162,6 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
             ))}
           </div>
         ),
-        tip: 'With spend this concentrated, a card tied to your top merchant can out-earn a generic one.',
         strength: Math.min(1, share),
       })
     }
@@ -184,7 +175,6 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
     habits.push({
       key: 'delivery', icon: '🛵', title: 'Food delivery is a habit', stat: `${delivery.length} orders`,
       body: `worth ${aed(dSum)}, about ${aed(dSum / delivery.length)} per order${dineOut.length ? `, versus ${dineOut.length} meals eaten out` : ''}. That is ${pct(dSum / total)} of your whole month.`,
-      tip: 'Delivery apps often have their own card offers, worth checking when you compare cards.',
       strength: Math.min(1, delivery.length / 12 + 0.2),
     })
   }
@@ -204,8 +194,7 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
   if (loyal) {
     habits.push({
       key: 'loyal', icon: '🤝', title: `You are loyal to ${loyal.name}`, stat: pct(loyal.share),
-      body: `of your ${loyal.label.toLowerCase()} spend goes to ${loyal.name} (${loyal.n} visits). Loyal shoppers gain most from a card that rewards that brand directly.`,
-      tip: `Look for cards with a ${loyal.name} bonus or co-brand offer.`,
+      body: `of your ${loyal.label.toLowerCase()} spend goes to ${loyal.name} (${loyal.n} visits).`,
       strength: Math.min(1, loyal.share),
     })
   }
@@ -246,7 +235,6 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
           {calendar.map((d, i) => <span key={i} title={`${fmtDay(d)}: ${active.has(dayKey(d)) ? 'spent' : 'no spend'}`} style={{ width: 8, height: 8, borderRadius: 2, background: active.has(dayKey(d)) ? NAVY : '#E3EAF8' }} />)}
         </div>
       ),
-      tip: rate >= 0.75 ? 'Daily spenders benefit from steady everyday earn rates over big sign-up offers.' : undefined,
       strength: rate >= 0.75 || rate <= 0.4 ? 0.5 : 0.3,
     })
   }
@@ -287,7 +275,7 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
       note: `${aed(interestCharged)} profit was charged and ${aed(rebates)} credited back, so nothing net.`, tone: 'good' })
   } else if (interest > 0 || fees > 0) {
     health.push({ label: 'Interest & fees', value: aed(interest + fees),
-      note: interest > 0 ? `Interest alone is about ${aed(interest * 12)} a year at this rate.` : 'Fees charged this statement.', tone: 'bad' })
+      note: interest > 0 ? `${aed(interest)} of this is interest charged on this statement.` : 'Fees charged this statement.', tone: 'bad' })
   } else if (limit > 0) {
     health.push({ label: 'Interest & fees', value: 'AED 0', note: 'Nothing charged this statement.', tone: 'good' })
   }
@@ -344,11 +332,6 @@ export function HabitsSection({ txns, header, start, end }: { txns: Txn[]; heade
             <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.3px', color: h.tone === 'warn' ? '#B8860B' : NAVY, lineHeight: 1.1 }}>{h.stat}</div>
             <div style={{ fontSize: 12, color: '#5A6A85', lineHeight: 1.4 }}>{h.body}</div>
             {h.viz && <div style={{ marginTop: 0 }}>{h.viz}</div>}
-            {h.tip && (
-              <div style={{ marginTop: 'auto', fontSize: 11, color: '#0E3785', background: '#EEF3FF', borderRadius: 6, padding: '5px 8px', lineHeight: 1.35 }}>
-                <b>earnn tip:</b> {h.tip}
-              </div>
-            )}
           </div>
         ))}
       </div>

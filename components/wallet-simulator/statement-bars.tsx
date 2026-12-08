@@ -1,11 +1,11 @@
 'use client'
 
 // Two horizontal bar charts side by side (spend by category, spend by merchant) sharing ONE expandable detail panel.
-// Both sides always show the same number of bars (N, at most 8): categories = top N-1 + "Others" (or all N when
-// there are exactly N), merchants = top N. Instalment/EMI rows never count as merchants (they live in "Likely recurring").
+// Both sides show at most 8 bars: the biggest names plus "Others" for everything else, so each chart adds up to all spend.
+// Unmapped purchases are always inside Others. Instalment/EMI rows are never a merchant.
 
 import { useState } from 'react'
-import { aed, aed2, codeOf, debitOf, fmtDay, groupFor, isForeign, isInstalment, merchantOf, parseDate, prettify, OTHER_GROUP, INSTALMENT_GROUP, type Txn } from './statement-utils'
+import { aed, aed2, codeOf, debitOf, fmtDay, groupFor, isForeign, isInstalment, isMapped, merchantOf, parseDate, prettify, OTHER_GROUP, INSTALMENT_GROUP, type Txn } from './statement-utils'
 
 type Bar = { key: string; label: string; amount: number; color: string; icon?: string; folded?: { label: string; amount: number }[] }
 
@@ -77,7 +77,7 @@ function TxnTable({ rows, accent, showMerchant }: { rows: Txn[]; accent: string;
 /** Instalments are their own category; unmapped spend has no category of its own and goes to "Others". */
 const groupOfTxn = (t: Txn) => isInstalment(t) ? INSTALMENT_GROUP : codeOf(t) === 'unknown' ? OTHER_GROUP : groupFor(codeOf(t))
 
-export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[]; total: number; unmappedTotal?: number }) {
+export function SpendBars({ debits, total }: { debits: Txn[]; total: number }) {
   const [sel, setSel] = useState<{ kind: 'cat' | 'mer'; key: string } | null>(null)
   const [catFilter, setCatFilter] = useState('all')
   const toggle = (kind: 'cat' | 'mer') => (key: string) => { setCatFilter('all'); setSel(s => (s && s.kind === kind && s.key === key ? null : { kind, key })) }
@@ -88,28 +88,30 @@ export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[];
   const named = [...gMap.values()].filter(g => g.meta.key !== OTHER_GROUP.key).sort((a, b) => b.amount - a.amount)
   const unmapped = gMap.get(OTHER_GROUP.key)?.amount ?? 0
 
-  // all merchants (instalments excluded), biggest first
+  // merchants that can be named (mapped purchases, instalments excluded), biggest first
+  const nameable = (t: Txn) => !isInstalment(t) && isMapped(t)
   const mMap = new Map<string, number>()
-  for (const t of debits) if (!isInstalment(t)) mMap.set(merchantOf(t), (mMap.get(merchantOf(t)) ?? 0) + debitOf(t))
+  for (const t of debits) if (nameable(t)) mMap.set(merchantOf(t), (mMap.get(merchantOf(t)) ?? 0) + debitOf(t))
   const merchants = [...mMap.entries()].sort((a, b) => b[1] - a[1])
 
-  // same bar count on both sides
   const slots = named.length + (unmapped > 0 ? 1 : 0)
-  const N = Math.max(1, Math.min(MAX_BARS, slots, merchants.length))
   const toBar = (g: (typeof named)[number]): Bar => ({ key: g.meta.key, label: g.meta.label, amount: g.amount, color: g.meta.color, icon: g.meta.icon })
   let catBars: Bar[]
-  if (slots > N) {
-    const keep = named.slice(0, N - 1).map(toBar), tail = named.slice(N - 1)
+  if (slots > MAX_BARS) {
+    const keep = named.slice(0, MAX_BARS - 1).map(toBar), tail = named.slice(MAX_BARS - 1)
     const folded = [...tail.map(g => ({ label: g.meta.label, amount: g.amount })), ...(unmapped > 0 ? [{ label: 'Uncategorised', amount: unmapped }] : [])]
     catBars = [...keep, { key: '__other', label: 'Others', icon: '🗂️', amount: folded.reduce((s, f) => s + f.amount, 0), color: '#9AA6BA', folded }]
   } else {
     catBars = named.map(toBar)
     if (unmapped > 0) catBars.push({ key: '__other', label: 'Others', icon: '🗂️', amount: unmapped, color: '#9AA6BA', folded: [{ label: 'Uncategorised', amount: unmapped }] })
   }
-  const merBars: Bar[] = merchants.slice(0, N).map(([name, amount]) => ({ key: name, label: name, amount, color: MER_ACCENT }))
+  const merNamed: Bar[] = merchants.slice(0, MAX_BARS - 1).map(([name, amount]) => ({ key: name, label: name, amount, color: MER_ACCENT }))
+  const merRest = total - merNamed.reduce((s, b) => s + b.amount, 0)
+  const merBars: Bar[] = merRest >= 0.5 ? [...merNamed, { key: '__other', label: 'Others', icon: '🗂️', amount: merRest, color: '#9AA6BA' }] : merNamed
+  const namedMerchants = new Set(merNamed.map(b => b.key))
 
   const catCoverage = catBars.filter(b => b.key !== '__other').reduce((s, b) => s + b.amount, 0) / total
-  const merCoverage = merBars.reduce((s, b) => s + b.amount, 0) / total
+  const merCoverage = merNamed.reduce((s, b) => s + b.amount, 0) / total
   const catMax = Math.max(...catBars.map(b => b.amount)), merMax = Math.max(...merBars.map(b => b.amount))
 
   const catSel = sel?.kind === 'cat' ? catBars.find(b => b.key === sel.key) : undefined
@@ -125,8 +127,13 @@ export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[];
     inGroup.forEach(t => cm.set(codeOf(t), (cm.get(codeOf(t)) ?? 0) + debitOf(t)))
     subCats = [...cm.entries()].map(([code, amount]) => ({ code, amount })).sort((a, b) => b.amount - a.amount)
     rows = inGroup.filter(t => catFilter === 'all' || codeOf(t) === catFilter)
+  } else if (catSel) {
+    const shown = new Set(catBars.filter(b => b.key !== '__other').map(b => b.key))
+    rows = debits.filter(t => !shown.has(groupOfTxn(t).key))
   } else if (merSel) {
-    rows = debits.filter(t => !isInstalment(t) && merchantOf(t) === merSel.key)
+    rows = debits.filter(t => merSel.key === '__other'
+      ? !(nameable(t) && namedMerchants.has(merchantOf(t)))
+      : nameable(t) && merchantOf(t) === merSel.key)
   }
   rows = [...rows].sort((a, b) => debitOf(b) - debitOf(a))
   const rowsTotal = rows.reduce((s, t) => s + debitOf(t), 0)
@@ -150,13 +157,10 @@ export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[];
       <div className="sb-row">
         {panel('cat', 'Top categories', `Where your money went · top ${catBars.filter(b => b.key !== '__other').length}${catBars.some(b => b.key === '__other') ? ' + others' : ''}`, catBars, catMax, CAT_ACCENT,
           catBars.some(b => b.key === '__other') ? `Top categories shown cover ${Math.round(catCoverage * 100)}% of spend, the rest is in Others.` : 'All your categories are shown.')}
-        {panel('mer', 'Top merchants', `Where you shop most · top ${merBars.length} (instalments excluded)`, merBars, merMax, MER_ACCENT,
+        {panel('mer', 'Top merchants', `Where you shop most · top ${merNamed.length}${merBars.length > merNamed.length ? ' + others' : ''}`, merBars, merMax, MER_ACCENT,
           `Top merchants shown cover ${Math.round(merCoverage * 100)}% of your spend.`)}
       </div>
 
-      {unmappedTotal >= 1 && (
-        <div style={{ textAlign: 'center', fontSize: 12, color: '#9DAEC8', padding: '10px 0 0' }}>{aed(unmappedTotal)} of spend could not be matched to a category, so it is left out of these two charts.</div>
-      )}
       {!active ? (
         <div style={{ textAlign: 'center', fontSize: 12, color: '#9DAEC8', padding: '10px 0 0' }}>Tap a bar to see the transactions behind it</div>
       ) : (
@@ -170,12 +174,12 @@ export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[];
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 24, fontWeight: 800, color: accent }}>{aed(active.amount)}</div>
-                <div style={{ fontSize: 12, color: '#5A6A85' }}>{Math.round((active.amount / total) * 100)}% of spend{active.key !== '__other' ? ` · ${rows.length} purchase${rows.length === 1 ? '' : 's'}` : ''}</div>
+                <div style={{ fontSize: 12, color: '#5A6A85' }}>{Math.round((active.amount / total) * 100)}% of spend · {rows.length} purchase{rows.length === 1 ? '' : 's'}</div>
               </div>
             </div>
 
-            {active.key === '__other' ? (
-              <div>
+            {active.key === '__other' && sel!.kind === 'cat' && (
+              <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 12, color: '#5A6A85', marginBottom: 8 }}>Everything outside the top categories:</div>
                 {active.folded!.map(f => (
                   <div key={f.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid #EEF3FF', fontSize: 13 }}>
@@ -183,7 +187,7 @@ export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[];
                   </div>
                 ))}
               </div>
-            ) : (
+            )}
               <>
                 {sel!.kind === 'cat' && subCats.length > 1 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
@@ -195,15 +199,14 @@ export function SpendBars({ debits, total, unmappedTotal = 0 }: { debits: Txn[];
                     ))}
                   </div>
                 )}
-                {sel!.kind === 'mer' && rows.length > 0 && (
+                {sel!.kind === 'mer' && active.key !== '__other' && rows.length > 0 && (
                   <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 12, fontSize: 12, color: '#5A6A85' }}>
                     <span>Average <b style={{ color: '#0D1828' }}>{aed(rowsTotal / rows.length)}</b></span>
                     <span>Largest <b style={{ color: '#0D1828' }}>{aed(debitOf(rows[0]))}</b></span>
                   </div>
                 )}
-                <TxnTable rows={rows} accent={accent} showMerchant={sel!.kind === 'cat'} />
+                <TxnTable key={`${sel!.kind}-${active.key}`} rows={rows} accent={accent} showMerchant={sel!.kind === 'cat' || active.key === '__other'} />
               </>
-            )}
           </div>
         </div>
       )}
