@@ -4,13 +4,14 @@
 // the period the transactions cover, and the payment due date.
 
 import { aed, debitOf, isInstalment, parseDate, type Txn } from './statement-utils'
+import type { InstalmentPlan } from './statement-instalments'
 
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const fullDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const NAVY = '#0E3785'
 const INST = '#8B6BD6'
 
-export function StatementSummary({ txns, header }: { txns: Txn[]; header: Record<string, any> }) {
+export function StatementSummary({ txns, header, plans = [] }: { txns: Txn[]; header: Record<string, any>; plans?: InstalmentPlan[] }) {
   const debits = txns.filter(t => debitOf(t) > 0)
   const instalments = debits.filter(isInstalment).reduce((s, t) => s + debitOf(t), 0)
   const purchases = debits.reduce((s, t) => s + debitOf(t), 0)
@@ -49,8 +50,9 @@ export function StatementSummary({ txns, header }: { txns: Txn[]; header: Record
         </div>
         <div style={cell}>
           <div style={label}>Instalments</div>
-          <div style={{ ...value, color: instalments > 0 ? INST : '#0D1828' }}>{aed(instalments)}</div>
-          <div style={note}>{instalments > 0 ? `${Math.round((instalments / purchases) * 100)}% of purchases` : 'None on this statement'}</div>
+          <div style={{ ...value, color: instalments > 0 || plans.length > 0 ? INST : '#0D1828' }}>{aed(instalments > 0 ? instalments : plans.reduce((s, p) => s + (Number(p.instalment_amount_aed) || 0), 0))}</div>
+          <div style={note}>{instalments > 0 ? `${Math.round((instalments / purchases) * 100)}% of purchases`
+            : plans.length > 0 ? `${plans.length} plan${plans.length === 1 ? '' : 's'}, billed outside the transactions` : 'None on this statement'}</div>
         </div>
         <div style={cell}>
           <div style={label}>Transactions from</div>

@@ -17,6 +17,8 @@ export type Txn = {
   transaction_id?: string | null
   /** An instalment whose purchase is on this same statement. */
   duplicate_instalment?: boolean
+  /** Instalment rows: the plan this row pays (statement_header.instalment_plans) and which instalment it is. */
+  plan_ref?: string | null; instalment_n?: number | null; instalment_count?: number | null
 }
 
 export const aed = (n: number) => `AED ${Math.round(n).toLocaleString('en-AE')}`

@@ -12,6 +12,7 @@ import { HabitsSection } from './statement-habits'
 import { SpendBars } from './statement-bars'
 import { StatementSummary } from './statement-summary'
 import { RecurringSection } from './statement-recurring'
+import { InstalmentPlanModal, InstalmentPlansSection, type InstalmentPlan } from './statement-instalments'
 
 type SummaryRow = { earnn_category_granular_code: string | null; total_spend_aed: number; transaction_count?: number }
 
@@ -40,6 +41,14 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
   const summary: SummaryRow[] = review.spend_summary || []
   const txns: Txn[] = review.transactions_raw || []
   const header: Record<string, any> = review.statement_header || {}
+  const plans: InstalmentPlan[] = useMemo(() => (Array.isArray(header.instalment_plans) ? header.instalment_plans : []), [header.instalment_plans])
+  const [openPlan, setOpenPlan] = useState<InstalmentPlan | null>(null)
+  // an instalment row opens its plan; false when the row has no plan on this statement
+  const openPlanByRef = (ref: string) => {
+    const p = plans.find(x => x.plan_ref === ref)
+    if (p) setOpenPlan(p)
+    return !!p
+  }
 
   const data = useMemo(() => {
     // category totals (parser's summary), then friendly groups
@@ -144,13 +153,17 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
       `}</style>
 
       {/* 1. summary */}
-      <StatementSummary txns={spendTxns} header={header} />
+      <StatementSummary txns={spendTxns} header={header} plans={plans} />
+
+      {/* 1b. instalment plans: every plan on the statement, each opening its full details */}
+      <InstalmentPlansSection plans={plans} onOpen={setOpenPlan} />
+      {openPlan && <InstalmentPlanModal plan={openPlan} onClose={() => setOpenPlan(null)} />}
 
       {/* 2. habits */}
       <HabitsSection txns={spendTxns} header={header} start={start} end={end} />
 
       {/* 3. top categories + top merchants (equal bar counts, one shared detail panel) */}
-      <SpendBars debits={debits} total={debitsTotal} />
+      <SpendBars debits={debits} total={debitsTotal} onOpenPlan={openPlanByRef} />
 
       {/* 3b. spend in foreign currencies, with the FX fee it probably carried */}
       <ForeignSection debits={debits} fxFeePct={fxFeePct} cardKnown={!!cardKnown} />

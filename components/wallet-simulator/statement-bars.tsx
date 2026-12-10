@@ -35,7 +35,7 @@ function Bars({ bars, total, max, selected, onSelect, accent }: { bars: Bar[]; t
   )
 }
 
-function TxnTable({ rows, accent, showMerchant }: { rows: Txn[]; accent: string; showMerchant: boolean }) {
+function TxnTable({ rows, accent, showMerchant, onOpenPlan }: { rows: Txn[]; accent: string; showMerchant: boolean; onOpenPlan?: (ref: string) => boolean }) {
   const [limit, setLimit] = useState(10)
   const th: React.CSSProperties = { padding: '8px 10px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#5A6A85', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', borderBottom: '1px solid #D6E0F5' }
   return (
@@ -48,11 +48,14 @@ function TxnTable({ rows, accent, showMerchant }: { rows: Txn[]; accent: string;
           <tbody>
             {rows.slice(0, limit).map((t, i) => {
               const d = parseDate(t.transaction_date)
+              const openPlan = t.plan_ref && onOpenPlan ? () => onOpenPlan(t.plan_ref!) : undefined
               return (
-                <tr key={i} style={{ background: i % 2 ? '#FAFBFF' : 'white' }}>
+                <tr key={i} onClick={openPlan} title={openPlan ? 'See this instalment plan' : undefined}
+                  style={{ background: i % 2 ? '#FAFBFF' : 'white', cursor: openPlan ? 'pointer' : undefined }}>
                   <td style={{ padding: '8px 10px', color: '#5A6A85', whiteSpace: 'nowrap' }}>{d ? fmtDay(d) : '—'}</td>
                   {showMerchant && <td style={{ padding: '8px 10px', color: '#0D1828', fontWeight: 600, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={t.description_raw}>{merchantOf(t)}</td>}
                   <td style={{ padding: '8px 10px', color: '#0D1828', minWidth: 220, maxWidth: 420, overflowWrap: 'anywhere', lineHeight: 1.4 }}>{t.description_raw || '—'}{t.is_installment ? <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#7A5B00', background: '#FFF8E6', borderRadius: 4, padding: '1px 5px' }}>Instalment</span> : null}
+                    {openPlan ? <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#8B6BD6', whiteSpace: 'nowrap' }}>Plan details ›</span> : null}
                     {isForeign(t) && (
                       <div style={{ marginTop: 3, fontSize: 11, color: '#0E3785', background: '#EEF3FF', borderRadius: 4, padding: '2px 7px', display: 'inline-block' }}>
                         Transaction in foreign currency: <b>{t.currency_original} {t.amount_original_currency != null ? aed2(Number(t.amount_original_currency)) : ''}</b>
@@ -77,7 +80,7 @@ function TxnTable({ rows, accent, showMerchant }: { rows: Txn[]; accent: string;
 /** Instalments are their own category; unmapped spend has no category of its own and goes to "Others". */
 const groupOfTxn = (t: Txn) => isInstalment(t) ? INSTALMENT_GROUP : codeOf(t) === 'unknown' ? OTHER_GROUP : groupFor(codeOf(t))
 
-export function SpendBars({ debits, total }: { debits: Txn[]; total: number }) {
+export function SpendBars({ debits, total, onOpenPlan }: { debits: Txn[]; total: number; onOpenPlan?: (ref: string) => boolean }) {
   const [sel, setSel] = useState<{ kind: 'cat' | 'mer'; key: string } | null>(null)
   const [catFilter, setCatFilter] = useState('all')
   const toggle = (kind: 'cat' | 'mer') => (key: string) => { setCatFilter('all'); setSel(s => (s && s.kind === kind && s.key === key ? null : { kind, key })) }
@@ -205,7 +208,7 @@ export function SpendBars({ debits, total }: { debits: Txn[]; total: number }) {
                     <span>Largest <b style={{ color: '#0D1828' }}>{aed(debitOf(rows[0]))}</b></span>
                   </div>
                 )}
-                <TxnTable key={`${sel!.kind}-${active.key}`} rows={rows} accent={accent} showMerchant={sel!.kind === 'cat' || active.key === '__other'} />
+                <TxnTable key={`${sel!.kind}-${active.key}`} rows={rows} accent={accent} showMerchant={sel!.kind === 'cat' || active.key === '__other'} onOpenPlan={onOpenPlan} />
               </>
           </div>
         </div>
