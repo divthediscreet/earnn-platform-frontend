@@ -358,7 +358,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
 
       <div className="su-banner" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 28, padding: '16px 20px', borderRadius: 12, background: '#EEF3FF', border: '1px solid #D6E0F5' }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={review.earnn_card_id ? getCardImageUrl(review.earnn_card_id) : '/card-dummy.svg'} onError={e => { (e.target as HTMLImageElement).src = '/card-dummy.svg' }} alt="" style={{ width: 64, height: 40, borderRadius: 6, flexShrink: 0, objectFit: 'cover' }} />
+        <img key={currentCardId || 'none'} src={currentCardId ? getCardImageUrl(currentCardId) : '/card-dummy.svg'} onError={e => { (e.target as HTMLImageElement).src = '/card-dummy.svg' }} alt="" style={{ width: 64, height: 40, borderRadius: 6, flexShrink: 0, objectFit: 'cover' }} />
         <div className="su-banner-text" style={{ flex: 1, minWidth: 0 }}>
           {currentCardId && cardInfo ? (
             <>
