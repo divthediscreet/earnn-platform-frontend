@@ -12,7 +12,9 @@ import { HabitsSection } from './statement-habits'
 import { SpendBars } from './statement-bars'
 import { StatementSummary } from './statement-summary'
 import { RecurringSection } from './statement-recurring'
-import { InstalmentPlanModal, InstalmentPlansSection, type InstalmentPlan } from './statement-instalments'
+import { LowEarnSection } from './statement-low-earn'
+import type { useStatementReport } from './statement-rewards'
+import { InstalmentPlanModal, InstalmentPlansModal, type InstalmentPlan } from './statement-instalments'
 
 type SummaryRow = { earnn_category_granular_code: string | null; total_spend_aed: number; transaction_count?: number }
 
@@ -37,12 +39,17 @@ function TxnRow({ t, last }: { t: Txn; last: boolean }) {
   )
 }
 
-export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: any; fxFeePct?: number | null; cardKnown?: boolean }) {
+export function StatementDashboard({ review, fxFeePct, cardKnown, rewards, onPickCard }: {
+  review: any; fxFeePct?: number | null; cardKnown?: boolean
+  /** the reward report for the user's card (shared with the Rewards view), for the purchases that earned little */
+  rewards?: ReturnType<typeof useStatementReport>; onPickCard?: () => void
+}) {
   const summary: SummaryRow[] = review.spend_summary || []
   const txns: Txn[] = review.transactions_raw || []
   const header: Record<string, any> = review.statement_header || {}
   const plans: InstalmentPlan[] = useMemo(() => (Array.isArray(header.instalment_plans) ? header.instalment_plans : []), [header.instalment_plans])
   const [openPlan, setOpenPlan] = useState<InstalmentPlan | null>(null)
+  const [plansOpen, setPlansOpen] = useState(false)
   // an instalment row opens its plan; false when the row has no plan on this statement
   const openPlanByRef = (ref: string) => {
     const p = plans.find(x => x.plan_ref === ref)
@@ -153,10 +160,10 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
       `}</style>
 
       {/* 1. summary */}
-      <StatementSummary txns={spendTxns} header={header} plans={plans} />
+      <StatementSummary txns={spendTxns} header={header} plans={plans} onOpenPlans={() => setPlansOpen(true)} />
 
-      {/* 1b. instalment plans: every plan on the statement, each opening its full details */}
-      <InstalmentPlansSection plans={plans} onOpen={setOpenPlan} />
+      {/* 1b. instalment plans: hidden until the Instalments tile is clicked; each plan opens its full details on top */}
+      {plansOpen && <InstalmentPlansModal plans={plans} onOpen={setOpenPlan} onClose={() => setPlansOpen(false)} active={!openPlan} />}
       {openPlan && <InstalmentPlanModal plan={openPlan} onClose={() => setOpenPlan(null)} />}
 
       {/* 2. habits */}
@@ -170,6 +177,9 @@ export function StatementDashboard({ review, fxFeePct, cardKnown }: { review: an
 
       {/* 4. likely recurring charges */}
       <RecurringSection debits={debits} />
+
+      {/* 5. purchases this card rewarded at a reduced rate or not at all */}
+      {rewards && <LowEarnSection state={rewards} transactions={txns} cardKnown={!!cardKnown} onPickCard={onPickCard} />}
     </div>
   )
 }

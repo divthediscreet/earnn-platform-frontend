@@ -405,7 +405,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
       </div>
 
       {view === 'spending'
-        ? <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} />
+        ? <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} rewards={rewards} onPickCard={() => setPickerOpen(true)} />
         : <RewardIntelligence state={rewards} transactions={review.transactions_raw || NO_ROWS} cardKnown={!!currentCardId} onPickCard={() => setPickerOpen(true)} />}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>

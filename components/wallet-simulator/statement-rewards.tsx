@@ -51,7 +51,7 @@ const rateText = (r: StatementReport, rate: number) => r.view === 'miles'
 const GROUP_META: Record<RewardGroupKey, { label: string; note: string; color: string }> = {
   accelerated: { label: 'Accelerated', note: 'Earned a bonus rate', color: '#00A67E' },
   base: { label: 'Base', note: 'Earned the standard rate', color: '#0E3785' },
-  penalized: { label: 'Penalized', note: 'Categories your card treats separately', color: '#C0392B' },
+  penalized: { label: 'Low reward', note: 'Spend your card rewards at a reduced rate', color: '#B26A00' },
 }
 
 const box: React.CSSProperties = { background: 'white', border: '1px solid #D6E0F5', borderRadius: 16, padding: 'clamp(14px, 3vw, 22px)', marginBottom: 16 }

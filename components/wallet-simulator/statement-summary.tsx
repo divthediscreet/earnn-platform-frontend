@@ -11,7 +11,9 @@ const fullDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', mo
 const NAVY = '#0E3785'
 const INST = '#8B6BD6'
 
-export function StatementSummary({ txns, header, plans = [] }: { txns: Txn[]; header: Record<string, any>; plans?: InstalmentPlan[] }) {
+export function StatementSummary({ txns, header, plans = [], onOpenPlans }: {
+  txns: Txn[]; header: Record<string, any>; plans?: InstalmentPlan[]; onOpenPlans?: () => void
+}) {
   const debits = txns.filter(t => debitOf(t) > 0)
   const instalments = debits.filter(isInstalment).reduce((s, t) => s + debitOf(t), 0)
   const purchases = debits.reduce((s, t) => s + debitOf(t), 0)
@@ -48,12 +50,26 @@ export function StatementSummary({ txns, header, plans = [] }: { txns: Txn[]; he
           <div style={value}>{aed(newSpend)}</div>
           <div style={note}>{count > 0 ? `${count} purchase${count === 1 ? '' : 's'} · average ${aed(newSpend / count)}` : ' '}</div>
         </div>
-        <div style={cell}>
-          <div style={label}>Instalments</div>
-          <div style={{ ...value, color: instalments > 0 || plans.length > 0 ? INST : '#0D1828' }}>{aed(instalments > 0 ? instalments : plans.reduce((s, p) => s + (Number(p.instalment_amount_aed) || 0), 0))}</div>
-          <div style={note}>{instalments > 0 ? `${Math.round((instalments / purchases) * 100)}% of purchases`
-            : plans.length > 0 ? `${plans.length} plan${plans.length === 1 ? '' : 's'}, billed outside the transactions` : 'None on this statement'}</div>
-        </div>
+        {(() => {
+          const body = (
+            <>
+              <div style={label}>Instalments</div>
+              <div style={{ ...value, color: instalments > 0 || plans.length > 0 ? INST : '#0D1828' }}>{aed(instalments > 0 ? instalments : plans.reduce((s, p) => s + (Number(p.instalment_amount_aed) || 0), 0))}</div>
+              <div style={note}>{instalments > 0 ? `${Math.round((instalments / purchases) * 100)}% of purchases`
+                : plans.length > 0 ? `${plans.length} plan${plans.length === 1 ? '' : 's'}, billed outside the transactions` : 'None on this statement'}</div>
+              {plans.length > 0 && onOpenPlans && (
+                <div style={{ fontSize: 11, fontWeight: 700, color: INST, marginTop: 4 }}>See {plans.length === 1 ? 'plan' : `all ${plans.length} plans`} ›</div>
+              )}
+            </>
+          )
+          // a tile with plans is a button that opens them in a popup; nothing is shown on the page until it is clicked
+          return plans.length > 0 && onOpenPlans ? (
+            <button type="button" onClick={onOpenPlans} aria-label="Show instalment plans" className="sd-grp"
+              style={{ ...cell, textAlign: 'left', font: 'inherit', background: 'transparent', borderTop: 'none', borderRight: 'none', borderBottom: 'none', cursor: 'pointer' }}>
+              {body}
+            </button>
+          ) : <div style={cell}>{body}</div>
+        })()}
         <div style={cell}>
           <div style={label}>Transactions from</div>
           <div style={{ ...value, fontSize: 13, fontWeight: 700, lineHeight: 1.4 }}>

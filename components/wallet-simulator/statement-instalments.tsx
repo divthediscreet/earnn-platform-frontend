@@ -7,7 +7,7 @@
 
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { aed, aed2 } from './statement-utils'
+import { aed2 } from './statement-utils'
 
 export type InstalmentPlan = {
   plan_ref: string
@@ -78,16 +78,44 @@ function Progress({ n, count }: { n?: number | null; count?: number | null }) {
   )
 }
 
-export function InstalmentPlansSection({ plans, onOpen }: { plans: InstalmentPlan[]; onOpen: (p: InstalmentPlan) => void }) {
+/** The label for a plan's "left" figure: what the number actually is. */
+const leftLabel = (p: InstalmentPlan) => p.remaining_basis === 'printed_remaining_principal' ? 'Principal left'
+  : p.remaining_basis === 'printed_pending_total' ? 'Total still pending' : 'Still to pay'
+
+/** Every plan on the statement in a popup, opened from the Instalments tile; a plan opens its full details on top.
+ *  `active` is false while a plan's details are open, so Esc closes only the top popup. */
+export function InstalmentPlansModal({ plans, onOpen, onClose, active = true }: {
+  plans: InstalmentPlan[]; onOpen: (p: InstalmentPlan) => void; onClose: () => void; active?: boolean
+}) {
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, active])
   if (!plans.length) return null
   const monthly = plans.reduce((s, p) => s + (Number(p.instalment_amount_aed) || 0), 0)
   const left = plans.reduce((s, p) => s + (Number(p.remaining_aed) || 0), 0)
-  return (
-    <section aria-label="Instalment plans" style={{ background: 'white', border: '1px solid #D6E0F5', borderRadius: 16, padding: 'clamp(14px, 3vw, 22px)', marginBottom: 16 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0D1828' }}>Instalment plans <span style={{ color: '#9DAEC8', fontWeight: 700 }}>({plans.length})</span></h2>
-        <div style={{ fontSize: 12, color: '#5A6A85' }}>
-          <b style={{ color: INST }}>{aed(monthly)}</b> a month · <b style={{ color: '#0D1828' }}>{aed(left)}</b> still to pay
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Instalment plans" onClick={onClose}
+      style={{ position: 'fixed', inset: 0, zIndex: 1050, background: 'rgba(13,24,40,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+    <section onClick={e => e.stopPropagation()}
+      style={{ width: '100%', maxWidth: 560, maxHeight: '90vh', overflowY: 'auto', background: 'white', borderRadius: 16, padding: 'clamp(16px, 4vw, 24px)', boxShadow: '0 12px 40px rgba(13,24,40,0.25)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0D1828' }}>Instalment plans <span style={{ color: '#9DAEC8', fontWeight: 700 }}>({plans.length})</span></h2>
+          <div style={{ fontSize: 12, color: '#5A6A85', marginTop: 2 }}>Tap a plan to see its full details.</div>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: '#EEF3FF', color: NAVY, borderRadius: 8, width: 32, height: 32, fontSize: 18, cursor: 'pointer', flexShrink: 0 }}>×</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
+        <div style={{ background: '#F6F2FF', borderRadius: 12, padding: '10px 14px' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: INST, textTransform: 'uppercase', letterSpacing: '0.04em' }}>This month&apos;s EMIs</div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: INST }}>{money(monthly)}</div>
+        </div>
+        <div style={{ background: '#EEF3FF', borderRadius: 12, padding: '10px 14px' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: NAVY, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Still to pay, all plans</div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: '#0D1828' }}>{money(left)}</div>
         </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -95,27 +123,40 @@ export function InstalmentPlansSection({ plans, onOpen }: { plans: InstalmentPla
           const { title, via } = planTitle(p)
           return (
             <button key={p.plan_ref} type="button" onClick={() => onOpen(p)} className="sd-grp"
-              style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 12px', alignItems: 'center', textAlign: 'left', padding: '10px 12px', borderRadius: 10, border: '1px solid #EEF3FF', background: 'white', cursor: 'pointer' }}>
-              <span style={{ minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              style={{ display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left', padding: '12px 14px', borderRadius: 12, border: '1px solid #E3EAF8', background: 'white', cursor: 'pointer' }}>
+              <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ minWidth: 0, fontSize: 15, fontWeight: 800, color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {title}{via && <span style={{ fontSize: 11, fontWeight: 600, color: '#9DAEC8' }}> via {via}</span>}
                 </span>
-                <span style={{ display: 'block', fontSize: 12, color: '#5A6A85', marginTop: 2 }}>
-                  {p.instalment_n && p.instalment_count ? `Instalment ${p.instalment_n} of ${p.instalment_count}` : 'Instalment plan'}
-                  {p.pending_instalments != null ? ` · ${p.pending_instalments} left` : ''}
+                <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, color: INST, background: '#F6F2FF', borderRadius: 999, padding: '2px 8px' }}>
+                  {p.instalment_n && p.instalment_count ? `${p.instalment_n} of ${p.instalment_count}` : 'Plan'}
                 </span>
               </span>
-              <span style={{ textAlign: 'right' }}>
-                <span style={{ display: 'block', fontSize: 14, fontWeight: 800, color: INST }}>{money(p.instalment_amount_aed)}</span>
-                <span style={{ display: 'block', fontSize: 11, color: '#5A6A85' }}>{p.remaining_aed != null ? `${aed(Number(p.remaining_aed))} left` : ''}</span>
+              <span style={{ display: 'block' }}>
+                <Progress n={p.instalment_n} count={p.instalment_count} />
+                <span style={{ display: 'block', fontSize: 11, color: '#5A6A85', marginTop: 4 }}>
+                  {p.pending_instalments != null ? `${p.pending_instalments} instalment${p.pending_instalments === 1 ? '' : 's'} left` : ''}
+                  {monthName(p.last_instalment_month) ? ` · last one in ${monthName(p.last_instalment_month)}` : ''}
+                </span>
               </span>
-              <span style={{ gridColumn: '1 / -1' }}><Progress n={p.instalment_n} count={p.instalment_count} /></span>
+              <span style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <span style={{ background: '#F6F2FF', borderRadius: 10, padding: '8px 10px' }}>
+                  <span style={{ display: 'block', fontSize: 11, color: '#5A6A85' }}>This month&apos;s EMI</span>
+                  <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: INST }}>{money(p.instalment_amount_aed)}</span>
+                </span>
+                <span style={{ background: '#F8FAFF', borderRadius: 10, padding: '8px 10px' }}>
+                  <span style={{ display: 'block', fontSize: 11, color: '#5A6A85' }}>{leftLabel(p)}</span>
+                  <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: '#0D1828' }}>{p.remaining_aed != null ? money(p.remaining_aed) : '—'}</span>
+                </span>
+              </span>
             </button>
           )
         })}
       </div>
-      <div style={{ fontSize: 11, color: '#9DAEC8', marginTop: 8 }}>Tap a plan to see its full details.</div>
+      <div style={{ fontSize: 11, color: '#9DAEC8', marginTop: 10 }}>&quot;Principal left&quot; is as printed by the bank; where it is not printed, the amount still to pay is shown.</div>
     </section>
+    </div>,
+    document.body,
   )
 }
 
