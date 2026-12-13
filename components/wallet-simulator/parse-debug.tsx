@@ -48,9 +48,9 @@ const HEADER_LABELS: Record<string, string> = {
   debit_reconciliation_ratio: 'Debit Recon Ratio', credit_reconciliation_ratio: 'Credit Recon Ratio',
 }
 
-export function ParseDataDebug({ data, report }: { data: any; report?: StatementReport | null }) {
+export function ParseDataDebug({ data, report, rewards }: { data: any; report?: StatementReport | null; rewards?: React.ReactNode }) {
   const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState<'header' | 'transactions'>('header')
+  const [tab, setTab] = useState<'header' | 'transactions' | 'rewards'>('header')
 
   if (!data) return null
 
@@ -80,7 +80,7 @@ export function ParseDataDebug({ data, report }: { data: any; report?: Statement
 
           {/* Tab bar */}
           <div style={{ display: 'flex', borderBottom: '1px solid #D6E0F5' }}>
-            {([['header', '📋 Statement Header'], ['transactions', `📄 Transactions (${transactions.length})`]] as const).map(([k, label]) => (
+            {([['header', '📋 Statement Header'], ['transactions', `📄 Transactions (${transactions.length})`], ...(rewards ? [['rewards', '🎁 Rewards'] as const] : [])] as const).map(([k, label]) => (
               <button key={k} onClick={() => setTab(k)} style={{
                 flex: 1, padding: '10px 0', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600,
                 background: tab === k ? 'white' : 'transparent',
@@ -91,6 +91,9 @@ export function ParseDataDebug({ data, report }: { data: any; report?: Statement
               </button>
             ))}
           </div>
+
+          {/* Rewards tab: the reward calculation for the user's card, kept out of the main page */}
+          {tab === 'rewards' && <div style={{ padding: 12 }}>{rewards}</div>}
 
           {/* Statement header tab */}
           {tab === 'header' && (

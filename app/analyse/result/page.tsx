@@ -28,12 +28,12 @@ export default function SimulatorResultPage() {
   if (!session) return <div className="ws-root min-h-[60vh] bg-ws-bg" />
   return (
     <RewardModeProvider mode={session.request.reward_mode ?? session.result.mode}>
-      <SmartWallet request={session.request} result={session.result} />
+      <SmartWallet request={session.request} result={session.result} focus={session.focus} />
     </RewardModeProvider>
   )
 }
 
-function SmartWallet({ request, result }: { request: SimulatorRequest; result: RecommendResponse }) {
+function SmartWallet({ request, result, focus }: { request: SimulatorRequest; result: RecommendResponse; focus?: { amount_aed: number; categories: string[] } }) {
   // The recommended strategy (chosen as in Analyse, net of fees) is the pick; the engine's own pick is the fallback
   // for results saved before strategies existed.
   const strategies = useMemo(() => result.strategies ?? [], [result.strategies])
@@ -155,6 +155,13 @@ function SmartWallet({ request, result }: { request: SimulatorRequest; result: R
       </div>
 
       <main>
+        {focus && (
+          <div className="mx-auto max-w-6xl px-5 pt-3 sm:px-8">
+            <div style={{ background: '#FFF8E6', border: '1px solid #F5DFA0', borderRadius: 12, padding: '10px 14px', fontSize: 13, color: '#7A5B00', lineHeight: 1.5 }}>
+              <b>Cards picked only for the spend that earned little:</b> AED {Math.round(focus.amount_aed).toLocaleString('en-AE')} on {focus.categories.join(', ')}. The rest of your spending is not included here.
+            </div>
+          </div>
+        )}
         <ResultSummary limits={limits} tabs={<WalletTabs tabs={tabs} currentIds={ids} onSelect={changeIds} />} wallet={displayWallet} groups={result.spend.groups} ids={ids} isPick={isPick} pick={pick} moreCardsNote={biggerWorthless} monthlySpend={result.spend.eligible_spend_aed} card={card}
           updating={status === 'updating'} onChange={() => setCustomizeOpen(true)} onDetails={setDetailCardId} onAllBenefits={() => setBenefitsOpen(true)}
           onReplace={(id, group) => setReplacing({ id, group })} onRemove={removeCard} onReset={reset}

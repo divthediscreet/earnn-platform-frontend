@@ -1,16 +1,19 @@
 'use client'
 
-// "Could these have earned more?": the purchases this card rewarded at a reduced rate or not at all, from the same Simulate
-// report as the Rewards view (useStatementReport). Written as a second look, never as a telling-off: what earned little, why,
-// and where to look next. In the miles view no AED reward value is written.
+// "Missed rewards": the purchases this card rewarded at a reduced rate or not at all, from the same Simulate
+// report as the raw-data Rewards tab (useStatementReport). "Potential" and "missed" come from the wallet engine run on
+// those purchases only (useFocusComparison), the same run "Find a card for these" shows.
+// In the miles view no AED reward value is written.
 
 import { useMemo, useState } from 'react'
-import type { StatementReport, StatementReportTxn } from '@/lib/wallet-simulator/api'
+import type { RewardMode, StatementReport, StatementReportTxn, Wallet } from '@/lib/wallet-simulator/api'
+import { useFocusComparison } from './focus-compare'
 import type { useStatementReport } from './statement-rewards'
 import { aed, aed2, fmtDay, merchantOf, parseDate, prettify, type Txn } from './statement-utils'
 
-const AMBER = '#B26A00'
-const AMBER_BG = '#FFF6E5'
+const RED = '#B3261E'
+const RED_BG = '#FDECEC'
+const GREEN = '#1D9E75'
 const box: React.CSSProperties = { background: 'white', border: '1px solid #D6E0F5', borderRadius: 16, padding: 'clamp(14px, 3vw, 22px)', marginBottom: 16 }
 
 type Row = StatementReportTxn & { raw?: Txn }
@@ -25,8 +28,14 @@ function units(rep: StatementReport, n: number): string {
 }
 const rateText = (rep: StatementReport, rate: number) => rep.view === 'miles' ? `${parseFloat((rate * 100).toFixed(1))} miles per AED 100` : pct(rate)
 
-export function LowEarnSection({ state, transactions, cardKnown, onPickCard }: {
+/** The purchases that earned little, as spend by category: what "Find a card for these" simulates. */
+export type FocusSpend = { spend_summary: { earnn_category_granular_code: string; total_spend_aed: number }[]; amount_aed: number; categories: string[] }
+
+export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onFindCards, finding, salary, mode, cardId }: {
   state: ReturnType<typeof useStatementReport>; transactions: Txn[]; cardKnown: boolean; onPickCard?: () => void
+  /** run the card search on these purchases only */
+  onFindCards?: (focus: FocusSpend) => void; finding?: boolean
+  salary: number; mode: RewardMode | null; cardId: string | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const rep = state.report
@@ -35,7 +44,6 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard }: {
     if (!rep) return null
     const byId = new Map(transactions.filter(t => t.transaction_id).map(t => [String(t.transaction_id), t]))
     const low: Row[] = rep.transactions.filter(isLow).map(t => ({ ...t, raw: byId.get(String(t.transaction_id)) }))
-    const others = rep.transactions.filter(t => !isLow(t))
     const groups = new Map<string, Group>()
     for (const r of low) {
       const g = groups.get(r.category) ?? { code: r.category, rows: [], spend: 0, reward: 0, noReward: true, rate: 0 }
@@ -47,11 +55,16 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard }: {
       .sort((a, b) => b.spend - a.spend)
     const spend = low.reduce((s, r) => s + r.amount_aed, 0)
     const reward = low.reduce((s, r) => s + r.reward, 0)
-    const otherSpend = others.reduce((s, r) => s + r.amount_aed, 0)
-    const otherReward = others.reduce((s, r) => s + r.reward, 0)
-    const allSpend = spend + otherSpend
-    return { list, count: low.length, spend, reward, share: allSpend > 0 ? spend / allSpend : 0, otherRate: otherSpend > 0 ? otherReward / otherSpend : null }
+    // what the engine is asked about: these purchases only, as spend by category
+    const byCode = new Map<string, number>()
+    for (const r of low) {
+      const code = r.raw?.earnn_category_granular_code || r.category
+      byCode.set(code, (byCode.get(code) ?? 0) + r.amount_aed)
+    }
+    const summary = [...byCode].map(([earnn_category_granular_code, v]) => ({ earnn_category_granular_code, total_spend_aed: Math.round(v * 100) / 100 }))
+    return { list, count: low.length, spend, reward, summary }
   }, [rep, transactions])
+  const compare = useFocusComparison(data?.summary ?? null, salary, mode, cardId)
 
   if (!state.hasSpend) return null
   if (!cardKnown) {
@@ -79,87 +92,176 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard }: {
     )
   }
 
+  // the engine's figures, rounded the way the comparison pop-up rounds them
+  const miles = mode === 'miles'
+  const amt = (n: number) => miles ? `${Math.round(n).toLocaleString('en-AE')} miles` : `AED ${Math.round(n).toLocaleString('en-AE')}`
+  const ready = compare.status === 'ready' ? compare : null
+  const got = ready ? Math.round(ready.current.monthly_reward_aed) : 0
+  const missed = ready ? Math.max(0, Math.round(ready.best.monthly_reward_aed - ready.current.monthly_reward_aed)) : 0
+  const bigMiss = missed >= 1
+  // rounded after multiplying, as the pop-up does, so the yearly figures match too
+  const yearly = ready ? Math.round(Math.abs((ready.best.monthly_reward_aed - ready.current.monthly_reward_aed) * 12)) : 0
+  const times = got > 0 ? Math.round((got + missed) / got) : 0
+  const sameUnit = (rep.view === 'miles') === miles // the per-purchase figures come from the report, in its own unit
+  const codeOf = (g: Group) => g.rows[0]?.raw?.earnn_category_granular_code || g.code
+  const onLine = (w: Wallet, code: string) => w.allocation.reduce((s, l) => s + (l.line_id === code ? l.monthly_reward_aed : 0), 0)
+  const gainOf = (g: Group) => ready ? Math.round(onLine(ready.best, codeOf(g)) - onLine(ready.current, codeOf(g))) : 0
+
+  const shown = data.list.find(g => g.code === open) ?? null
+  const findCards = () => onFindCards?.({ spend_summary: data.summary, amount_aed: data.spend, categories: data.list.map(g => prettify(g.code)) })
+
   return (
     <section style={box} aria-label="Purchases that earned little">
-      <Title />
-      <div style={{ fontSize: 13, color: '#5A6A85', margin: '4px 0 14px', lineHeight: 1.5 }}>
-        Your {rep.card_name} rewards some kinds of spend at a reduced rate, or not at all. These {data.count} purchase{data.count === 1 ? '' : 's'} fell into that group.
-        Worth a second look: another card may reward them better.
+      <style>{`
+        .sl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+        .sl-top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 10px; }
+        .sl-fly { animation: sl-fly 2.4s ease-out infinite; }
+        .sl-bob { animation: sl-bob 2.4s ease-in-out infinite; }
+        @keyframes sl-fly { 0% { transform: translate(-14px, 14px); opacity: 0; } 25% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translate(12px, -12px); opacity: 0; } }
+        @keyframes sl-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+        @media (max-width: 640px) { .sl-top { grid-template-columns: minmax(0, 1fr); } }
+        @media (prefers-reduced-motion: reduce) { .sl-fly, .sl-bob { animation: none; } }
+      `}</style>
+
+      {/* 1. what is missed (70%), and the potential (30%) */}
+      <div className={bigMiss ? 'sl-top' : undefined}>
+        <div style={{ position: 'relative', overflow: 'hidden', background: 'linear-gradient(135deg, #FDECEC 0%, #FFF4E5 100%)', border: '1px solid #F6C9C4', borderRadius: 14, padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+            <span style={{ display: 'inline-block', background: RED, color: 'white', borderRadius: 999, padding: '3px 10px', fontSize: 11, fontWeight: 800, letterSpacing: '0.04em' }}>OH NO!</span>
+            <div style={{ fontSize: 13, fontWeight: 700, color: RED, marginTop: 8 }}>{aed(data.spend)} of your spend {data.reward > 0 ? 'barely earned anything' : 'earned nothing'}</div>
+            {bigMiss ? (
+              <>
+                <div style={{ fontSize: 'clamp(34px, 6vw, 46px)', fontWeight: 900, color: RED, letterSpacing: '-1px', lineHeight: 1.1, marginTop: 2 }}>{amt(missed)}</div>
+                <div style={{ fontSize: 14, fontWeight: 800, color: '#0D1828' }}>You missed this much 💸</div>
+                <div style={{ display: 'inline-block', marginTop: 8, background: 'white', borderRadius: 8, padding: '4px 10px', fontSize: 12, color: '#5A6A85' }}>About <b style={{ color: RED }}>{amt(yearly)}</b> a year, if every month looks like this</div>
+              </>
+            ) : (
+              <div style={{ fontSize: 12, color: '#5A6A85', marginTop: 4, lineHeight: 1.5 }}>
+                {compare.status === 'loading' ? 'Checking other cards for these purchases…'
+                  : compare.status === 'need_salary' ? 'Enter your monthly salary below to see what other cards would pay.'
+                  : ready ? 'We found no card that pays more for these purchases.'
+                  : `Your ${rep.card_name} rewards these at a reduced rate, or not at all.`}
+              </div>
+            )}
+          </div>
+          <LeakyWallet miles={miles} />
+        </div>
+        {bigMiss && (
+          <div style={{ border: '1px solid #E3EAF8', borderRadius: 14, padding: '12px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <Bar label="You got" value={amt(got)} width={got / (got + missed)} color="#E24B4A" />
+            <Bar label="Potential" value={amt(got + missed)} width={1} color={GREEN} />
+            {times >= 2 && <div style={{ fontSize: 12, fontWeight: 700, color: RED, lineHeight: 1.4 }}>Other cards pay {times} times more on these</div>}
+          </div>
+        )}
       </div>
 
-      {/* the headline: what was spent here, and what it earned */}
-      <div className="sd-stats" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 14 }}>
-        <Stat label="You spent" value={aed(data.spend)} note={`${data.count} purchase${data.count === 1 ? '' : 's'} · ${Math.round(data.share * 100)}% of your spend`} />
-        <Stat label="It earned" value={units(rep, data.reward)} note={data.spend > 0 ? `${rateText(rep, data.reward / data.spend)} on average` : ''} tone="amber" />
-        <Stat label="Your other purchases earned" value={data.otherRate != null ? rateText(rep, data.otherRate) : '—'} note="on average, on this same card" tone="green" />
-      </div>
-
-      {/* one row per kind of spend, each opening its purchases */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* 2. one small tile per kind of spend; nothing is listed until a tile is picked */}
+      <div style={{ fontSize: 12, color: '#5A6A85', margin: '12px 0 8px' }}>Where it happened. Tap a box to see the purchases.</div>
+      <div className="sl-grid">
         {data.list.map(g => {
-          const isOpen = open === g.code
+          const active = open === g.code
           return (
-            <div key={g.code} style={{ border: '1px solid #E3EAF8', borderRadius: 12, overflow: 'hidden' }}>
-              <button type="button" onClick={() => setOpen(isOpen ? null : g.code)} aria-expanded={isOpen} className="sd-grp"
-                style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 12px', alignItems: 'center', textAlign: 'left', padding: '12px 14px', border: 'none', background: 'white', cursor: 'pointer' }}>
-                <span style={{ minWidth: 0 }}>
-                  <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: '#0D1828' }}>{prettify(g.code)}</span>
-                  <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 700, color: AMBER, background: AMBER_BG, borderRadius: 999, padding: '2px 8px' }}>
-                    {g.noReward ? 'Earns no reward on this card' : `Earns only ${rateText(rep, g.rate)} on this card`}
-                  </span>
-                </span>
-                <span style={{ textAlign: 'right' }}>
-                  <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: '#0D1828' }}>{aed(g.spend)}</span>
-                  <span style={{ display: 'block', fontSize: 11, color: '#5A6A85' }}>{g.rows.length} purchase{g.rows.length === 1 ? '' : 's'} · earned {units(rep, g.reward)} {isOpen ? '▴' : '▾'}</span>
-                </span>
-              </button>
-              {isOpen && (
-                <div style={{ borderTop: '1px solid #EEF3FF', padding: '4px 14px 10px', background: '#FBFCFF' }}>
-                  {g.rows.map(r => {
-                    const d = parseDate(r.raw?.transaction_date)
-                    return (
-                      <div key={r.transaction_id} style={{ display: 'grid', gridTemplateColumns: '56px 1fr auto', gap: 10, alignItems: 'baseline', padding: '7px 0', borderBottom: '1px dashed #E3EAF8', fontSize: 13 }}>
-                        <span style={{ color: '#9DAEC8', fontSize: 12 }}>{d ? fmtDay(d) : ''}</span>
-                        <span style={{ color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.raw ? merchantOf(r.raw) : prettify(r.category)}</span>
-                        <span style={{ textAlign: 'right' }}>
-                          <b style={{ color: '#0D1828' }}>AED {aed2(r.amount_aed)}</b>
-                          <span style={{ display: 'block', fontSize: 11, color: AMBER }}>earned {units(rep, r.reward)}</span>
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            <button key={g.code} type="button" onClick={() => setOpen(active ? null : g.code)} aria-expanded={active}
+              style={{ border: `1.5px solid ${active ? '#0E3785' : '#D6E0F5'}`, background: active ? '#EEF3FF' : 'white', borderRadius: 10, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={prettify(g.code)}>{prettify(g.code)}</span>
+              <span style={{ fontSize: 15, fontWeight: 800, color: '#0D1828' }}>{aed(g.spend)}</span>
+              <span style={{ alignSelf: 'flex-start', fontSize: 10, fontWeight: 700, borderRadius: 20, padding: '2px 8px', background: RED_BG, color: RED }}>
+                {gainOf(g) >= 1 ? `missed ${amt(gainOf(g))}` : g.noReward ? 'earns nothing' : sameUnit ? `got ${units(rep, g.reward)}` : 'earns little'}
+              </span>
+            </button>
           )
         })}
       </div>
 
-      <div style={{ marginTop: 14, background: '#F8FAFF', borderRadius: 12, padding: '12px 14px', fontSize: 13, color: '#0D1828', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <span><b>Next time:</b> paying for these with a card that rewards them could earn more.</span>
-        <a href="/find-my-best-cards" style={{ fontWeight: 700, color: '#0E3785', textDecoration: 'none', whiteSpace: 'nowrap' }}>Find a better card ›</a>
+      {/* 3. the picked tile's purchases */}
+      {shown && (
+        <div style={{ marginTop: 10, border: '1px solid #D6E0F5', borderRadius: 12, padding: '10px 14px', background: '#FBFCFF' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+            <span style={{ fontSize: 14, fontWeight: 800, color: '#0D1828' }}>{prettify(shown.code)} <span style={{ color: '#9DAEC8' }}>({shown.rows.length})</span></span>
+            <span style={{ fontSize: 12, color: RED, fontWeight: 700 }}>{shown.noReward ? 'Earns nothing on this card' : sameUnit ? `Earns only ${rateText(rep, shown.rate)} on this card` : 'Earns little on this card'}</span>
+          </div>
+          {shown.rows.map(r => {
+            const d = parseDate(r.raw?.transaction_date)
+            return (
+              <div key={r.transaction_id} style={{ display: 'grid', gridTemplateColumns: '48px minmax(0, 1fr) auto auto', gap: 10, alignItems: 'baseline', padding: '5px 0', borderTop: '1px solid #EEF3FF', fontSize: 12 }}>
+                <span style={{ color: '#9DAEC8' }}>{d ? fmtDay(d) : ''}</span>
+                <span style={{ color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.raw ? merchantOf(r.raw) : prettify(r.category)}</span>
+                <b style={{ color: '#0D1828', textAlign: 'right' }}>AED {aed2(r.amount_aed)}</b>
+                <span style={{ color: '#5A6A85', textAlign: 'right' }}>{sameUnit ? `got ${units(rep, r.reward)}` : ''}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* 4. next step */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
+        {bigMiss && (
+          <span style={{ flex: '1 1 240px', fontSize: 11, color: '#9DAEC8', lineHeight: 1.5 }}>
+            Potential is what the best card, or set of up to three, that we found for your salary pays on these purchases
+            {ready && ready.best.total_fee_aed > 0 ? `, before card fees of AED ${Math.round(ready.best.total_fee_aed).toLocaleString('en-AE')} a year` : ''}.
+          </span>
+        )}
+        <button type="button" onClick={findCards} disabled={!onFindCards || finding}
+          style={{ marginLeft: 'auto', background: 'white', color: '#0E3785', border: '1.5px solid #0E3785', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: finding ? 'default' : 'pointer', whiteSpace: 'nowrap' }}>
+          {finding ? 'Finding cards…' : 'Find a card for these ›'}
+        </button>
       </div>
     </section>
   )
 }
 
-function Title() {
+/** A startled wallet with rewards flying out of it: paper planes on a miles card, coins on a cashback card. Decorative. */
+function LeakyWallet({ miles }: { miles: boolean }) {
+  const flying = [{ x: 118, y: 46, d: '0s' }, { x: 142, y: 24, d: '0.8s' }, { x: 100, y: 16, d: '1.6s' }]
   return (
-    <div>
-      <div style={{ fontSize: 11, fontWeight: 700, color: AMBER, letterSpacing: '0.05em', textTransform: 'uppercase' }}>A second look</div>
-      <h3 style={{ margin: '2px 0 0', fontSize: 18, fontWeight: 800, color: '#0D1828' }}>Could these purchases have earned more?</h3>
-    </div>
+    <svg aria-hidden viewBox="0 0 170 130" style={{ width: 170, maxWidth: '100%', height: 'auto', flexShrink: 0, margin: '0 auto' }}>
+      {flying.map(f => (
+        <g key={f.d} transform={`translate(${f.x} ${f.y})`}>
+          <g className="sl-fly" style={{ animationDelay: f.d }}>
+            {miles ? (
+              <>
+                <path d="M-13 3 L15 -9 L2 13 L-1 5 Z" fill="#0E3785" />
+                <path d="M-1 5 L15 -9 L-4 8 Z" fill="#6E8FD6" />
+              </>
+            ) : (
+              <>
+                <circle r="12" fill="#F4B942" stroke="#B7791F" strokeWidth="2" />
+                <text y="3" textAnchor="middle" fontSize="8" fontWeight="800" fill="#7A4E00">AED</text>
+              </>
+            )}
+            <path d="M-20 12 L-13 8 M-17 19 L-10 14" stroke="#E2857F" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+          </g>
+        </g>
+      ))}
+      <g className="sl-bob">
+        <rect x="24" y="48" width="88" height="16" rx="6" fill="#082666" />
+        <rect x="14" y="56" width="100" height="62" rx="14" fill="#0E3785" />
+        <rect x="90" y="76" width="30" height="24" rx="8" fill="#2F5BB7" />
+        <circle cx="101" cy="88" r="4" fill="#F4B942" />
+        <circle cx="39" cy="80" r="9" fill="white" /><circle cx="66" cy="80" r="9" fill="white" />
+        <circle cx="42" cy="78" r="4" fill="#0D1828" /><circle cx="69" cy="78" r="4" fill="#0D1828" />
+        <path d="M31 66 L45 63 M60 63 L74 66" stroke="white" strokeWidth="3" strokeLinecap="round" />
+        <ellipse cx="53" cy="101" rx="8" ry="10" fill="#0D1828" />
+        <ellipse cx="53" cy="106" rx="4.5" ry="3.5" fill="#E2657A" />
+        <path d="M14 66 C8 74 6 80 10 83 C15 86 19 80 14 66 Z" fill="#7FC4F5" />
+      </g>
+      <ellipse cx="64" cy="124" rx="46" ry="4" fill="#0D1828" opacity="0.08" />
+    </svg>
   )
 }
 
-function Stat({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: 'amber' | 'green' }) {
-  const bg = tone === 'amber' ? AMBER_BG : tone === 'green' ? '#E3F6EE' : '#F8FAFF'
-  const fg = tone === 'amber' ? AMBER : tone === 'green' ? '#0B7A5A' : '#0D1828'
+function Title() {
+  return <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0D1828' }}>Could these purchases have earned more?</h3>
+}
+
+function Bar({ label, value, width, color }: { label: string; value: string; width: number; color: string }) {
   return (
-    <div style={{ background: bg, borderRadius: 12, padding: '10px 14px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: '#5A6A85' }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 800, color: fg }}>{value}</div>
-      {note && <div style={{ fontSize: 11, color: '#5A6A85' }}>{note}</div>}
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, color: '#0D1828' }}><span>{label}</span><b>{value}</b></div>
+      <div style={{ height: 10, borderRadius: 5, background: '#EEF3FF', marginTop: 4 }}>
+        <div style={{ height: 10, borderRadius: 5, background: color, width: `${Math.max(2, Math.min(100, width * 100))}%` }} />
+      </div>
     </div>
   )
 }

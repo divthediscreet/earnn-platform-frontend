@@ -8,7 +8,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { uploadStatement, fetchCardDetail, getCardImageUrl } from '@/lib/api'
-import { listSimulatorCards, type StatementSpendRow } from '@/lib/wallet-simulator/api'
+import { saveStatementReview } from '@/lib/statement-review-store'
+import type { FocusSpend } from './statement-low-earn'
+import { listSimulatorCards, type RewardMode, type StatementSpendRow } from '@/lib/wallet-simulator/api'
 import { ParseDataDebug } from './parse-debug'
 import CardSelectionFlow from '@/components/my-benefits/CardSelectionFlow'
 import { SalaryPrompt } from './salary-prompt'
@@ -20,7 +22,9 @@ import { STATEMENT_CONSENT_VERSION } from '@/lib/statement-consent'
 type SummaryRow = { earnn_category_granular_code: string | null; total_spend_aed: number; transaction_count?: number }
 type Merchant = { merchant_name: string; total_spend_aed: number; transaction_count: number }
 
-export type StatementSubmit = { spend_summary: StatementSpendRow[]; salary_aed: number; currentCardId: string | null }
+export type StatementSubmit = { spend_summary: StatementSpendRow[]; salary_aed: number; currentCardId: string | null; rewardMode: RewardMode
+  /** set when the search is only for the purchases that earned little */
+  focus?: { amount_aed: number; categories: string[] } }
 
 const NO_ROWS: never[] = []
 
@@ -283,12 +287,20 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   const [cardInfo, setCardInfo] = useState<{ card_name: string; bank_name?: string; forex_fee_pct?: number | null } | null>(null)
   const [salary, setSalary] = useState('')
   const salaryTouchedRef = useRef(false)
-  const [supportedIds, setSupportedIds] = useState<Set<string> | null>(null) // cards the (cashback) simulator can compare
+  const [supported, setSupported] = useState<Record<RewardMode, Set<string>> | null>(null) // cards the simulator can compare, per view
+  const [chosenMode, setChosenMode] = useState<RewardMode | null>(null) // null = follow the user's card
   // detected / manually picked current card (the old page's card picker)
   const [currentCardId, setCurrentCardId] = useState<string | null>(review.earnn_card_id || null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [reviewError, setReviewError] = useState('')
   const [askSalary, setAskSalary] = useState(false) // friendly prompt instead of an error when salary is empty
+  const [pendingFocus, setPendingFocus] = useState<FocusSpend | null>(null) // the search waiting for a salary
+  // no card detected: the user identifies it before any analysis is shown
+  const [skippedCard, setSkippedCard] = useState(false)
+  const chooseCard = (cardId: string) => {
+    setCardInfo(null); setCurrentCardId(cardId); setChosenMode(null); setPickerOpen(false)
+    saveStatementReview({ ...review, earnn_card_id: cardId })   // so coming back to this page does not ask again
+  }
 
   // Prefill the salary field with the card's minimum salary requirement (dim_cards), unless the user typed their own.
   const prefillSalary = (minSalary: unknown) => {
@@ -308,15 +320,21 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   }, [currentCardId])
 
   useEffect(() => {
-    if (supportedIds) return
-    listSimulatorCards('cashback').then(c => setSupportedIds(new Set(c.map(x => x.card_id)))).catch(() => {})
-  }, [supportedIds])
-  const cardUnsupported = !!currentCardId && !!supportedIds && !supportedIds.has(currentCardId)
+    if (supported) return
+    Promise.all([listSimulatorCards('cashback'), listSimulatorCards('miles')])
+      .then(([c, m]) => setSupported({ cashback: new Set(c.map(x => x.card_id)), miles: new Set(m.map(x => x.card_id)) })).catch(() => {})
+  }, [supported])
+  // a miles-only card starts in the miles view, so it takes part in the comparison; the user can switch
+  const cardIn = (m: RewardMode) => !!currentCardId && !!supported?.[m].has(currentCardId)
+  const rewardMode: RewardMode = chosenMode ?? (cardIn('miles') && !cardIn('cashback') ? 'miles' : 'cashback')
+  const cardUnsupported = !!currentCardId && !!supported && !cardIn(rewardMode)
 
-  const [view, setView] = useState<'spending' | 'rewards'>('spending')
+  // the focused search has no view choice: miles for a miles-only card, else cashback
+  const focusMode: RewardMode = cardIn('miles') && !cardIn('cashback') ? 'miles' : 'cashback'
+
   const rewards = useStatementReport(review.statement_ref || null, review.transactions_raw || NO_ROWS, currentCardId)
 
-  // shared header for both views: the printed statement period
+  // the printed statement period, shown in the header
   const periodStart = parseDate(review.statement_header?.statement_start_date)
   const periodEnd = parseDate(review.statement_header?.statement_end_date)
   const periodText = periodStart && periodEnd ? `${fmtDay(periodStart)} – ${fmtDay(periodEnd)} ${periodEnd.getFullYear()}` : null
@@ -325,18 +343,43 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   const total = split.reduce((s, r) => s + r.amount, 0)
   const salaryNum = parseFloat(salary) || 0
 
-  const proceed = (salaryOverride?: number) => {
+  const proceed = (salaryOverride?: number, focus?: FocusSpend | null) => {
     const salaryValue = salaryOverride ?? salaryNum
     if (total <= 0) return setReviewError('No categorised spend was found in this statement.')
-    if (salaryValue <= 0) { setReviewError(''); return setAskSalary(true) }
+    if (salaryValue <= 0) { setReviewError(''); setPendingFocus(focus ?? null); return setAskSalary(true) }
     setReviewError('')
+    const mode: RewardMode = focus ? focusMode : rewardMode // "Find a card for these" covers only those purchases
     onSubmit({
-      spend_summary: (review.spend_summary as SummaryRow[]).map(r => ({
+      spend_summary: focus ? focus.spend_summary : (review.spend_summary as SummaryRow[]).map(r => ({
         earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
       })),
       salary_aed: salaryValue,
-      currentCardId: cardUnsupported ? null : currentCardId, // miles-only cards can't be compared in cashback yet
+      currentCardId: cardIn(mode) || !supported ? currentCardId : null, // a card the view does not cover is left out
+      rewardMode: mode,
+      focus: focus ? { amount_aed: focus.amount_aed, categories: focus.categories } : undefined,
     })
+  }
+
+  if (!currentCardId && !skippedCard) {
+    return (
+      <div style={{ minHeight: '50vh' }}>
+        <div role="dialog" aria-modal="true" aria-label="Identify your card" style={{ position: 'fixed', inset: 0, zIndex: 900, background: 'rgba(13,24,40,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 420, background: 'white', borderRadius: 16, padding: '24px 22px', textAlign: 'center', boxShadow: '0 12px 40px rgba(13,24,40,0.25)' }}>
+            <div aria-hidden style={{ fontSize: 40 }}>💳</div>
+            <h2 style={{ margin: '8px 0 6px', fontSize: 20, fontWeight: 800, color: '#0D1828' }}>We could not detect your card</h2>
+            <p style={{ margin: '0 0 18px', fontSize: 14, color: '#5A6A85', lineHeight: 1.5 }}>Help us identify it, so we can work out your rewards correctly.</p>
+            <button type="button" onClick={() => setPickerOpen(true)} style={{ width: '100%', padding: 13, borderRadius: 10, border: 'none', background: '#0E3785', color: 'white', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>Identify my card</button>
+            <button type="button" onClick={() => setSkippedCard(true)} style={{ marginTop: 10, background: 'none', border: 'none', color: '#5A6A85', fontSize: 12, textDecoration: 'underline', cursor: 'pointer' }}>My card is not listed, show my spending only</button>
+            <div><button type="button" onClick={onBack} style={{ marginTop: 6, background: 'none', border: 'none', color: '#9DAEC8', fontSize: 12, cursor: 'pointer' }}>Upload another statement</button></div>
+          </div>
+        </div>
+        {pickerOpen && (
+          <CardSelectionFlow current={[]} maxCards={1} initialBank={review.bank_code || undefined} title="Select your card"
+            subtitle="Choose a bank, then pick the card this statement belongs to." confirmLabel="Use this card"
+            onCancel={() => setPickerOpen(false)} onConfirm={cards => chooseCard(cards[0].earnn_card_id)} />
+        )}
+      </div>
+    )
   }
 
   return (
@@ -391,24 +434,22 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
           subtitle="Choose a bank, then pick the card this statement belongs to."
           confirmLabel="Use this card"
           onCancel={() => setPickerOpen(false)}
-          onConfirm={cards => { setCardInfo(null); setCurrentCardId(cards[0].earnn_card_id); setPickerOpen(false) }}
+          onConfirm={cards => chooseCard(cards[0].earnn_card_id)}
         />
       )}
 
-      <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        {([['spending', 'Spending'], ['rewards', 'Rewards']] as const).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)}
-            style={{ flex: 1, padding: '11px', borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: 'pointer', border: `1.5px solid ${view === key ? '#0E3785' : '#D6E0F5'}`, background: view === key ? '#0E3785' : 'white', color: view === key ? 'white' : '#5A6A85' }}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} rewards={rewards} onPickCard={() => setPickerOpen(true)} onFindCards={focus => proceed(undefined, focus)} finding={submitting}
+        salary={salaryNum} focusMode={supported ? focusMode : null} cardId={currentCardId && cardIn(focusMode) ? currentCardId : null} />
 
-      {view === 'spending'
-        ? <StatementDashboard review={review} fxFeePct={cardInfo?.forex_fee_pct ?? null} cardKnown={!!currentCardId} rewards={rewards} onPickCard={() => setPickerOpen(true)} />
-        : <RewardIntelligence state={rewards} transactions={review.transactions_raw || NO_ROWS} cardKnown={!!currentCardId} onPickCard={() => setPickerOpen(true)} />}
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+      {/* the main feature: better cards for the whole statement */}
+      <section aria-label="Find better cards for all your spending" style={{ border: '2px solid #0E3785', borderRadius: 18, background: 'white', padding: 'clamp(16px, 3vw, 24px)', marginTop: 8 }}>
+      <h2 style={{ margin: 0, fontSize: 'clamp(20px, 3.4vw, 26px)', fontWeight: 800, color: '#0D1828', letterSpacing: '-0.4px', textAlign: 'center' }}>
+        Get more {rewardMode === 'miles' ? 'miles' : 'cashback'} from all your spending
+      </h2>
+      <p style={{ margin: '6px auto 18px', maxWidth: 620, fontSize: 14, color: '#5A6A85', lineHeight: 1.5, textAlign: 'center' }}>
+        We check all your purchases on this statement, AED {Math.round(total).toLocaleString('en-AE')}, against UAE cards and show the best card, or set of up to three, for you.
+      </p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
         <label className="sim-salary">
           <span>Monthly salary</span>
           <div>
@@ -417,13 +458,22 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
               onChange={e => { salaryTouchedRef.current = true; setSalary(e.target.value) }} aria-label="Monthly salary in AED" />
           </div>
         </label>
+        <div className="sim-mode sim-mode-cta" role="radiogroup" aria-label="Which rewards do you want?">
+          <span>I want</span>
+          {(['cashback', 'miles'] as const).map(m => (
+            <button key={m} type="button" role="radio" aria-checked={rewardMode === m} className={rewardMode === m ? 'on' : ''}
+              onClick={() => setChosenMode(m)}>{m === 'cashback' ? 'Cashback' : 'Miles'}</button>
+          ))}
+        </div>
       </div>
 
       {(reviewError || submitError) && <div style={{ background: '#FFF3F0', border: '1px solid #FFD0C8', borderRadius: 8, padding: '12px 16px', color: '#C0392B', fontSize: 14, marginBottom: 20 }}>⚠️ {reviewError || submitError}</div>}
 
       {cardUnsupported && (
         <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
-          Our card finder compares cashback cards only for now, so your current card is left out of that comparison.
+          {cardIn(rewardMode === 'miles' ? 'cashback' : 'miles')
+            ? `Your current card is compared under ${rewardMode === 'miles' ? 'Cashback' : 'Miles'}. Switch above to include it.`
+            : 'We cannot compare your current card yet, so it is left out of this comparison.'}
         </div>
       )}
 
@@ -431,15 +481,17 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         width: '100%', padding: '18px', fontSize: 17, fontWeight: 700, border: 'none', borderRadius: 10,
         background: submitting ? '#6B8EC7' : '#0E3785', color: 'white', cursor: submitting ? 'default' : 'pointer', boxShadow: '0 6px 20px rgba(14,55,133,0.25)',
       }}>
-        {submitting ? 'Finding your best cards…' : 'Here is your spend — Find the best card for me →'}
+        {submitting ? 'Finding your best cards…' : 'Find my best cards →'}
       </button>
+      </section>
 
       {askSalary && (
         <SalaryPrompt salary={salary} setSalary={setSalary} onClose={() => setAskSalary(false)}
-          onConfirm={value => { setAskSalary(false); proceed(value) }} />
+          onConfirm={value => { setAskSalary(false); proceed(value, pendingFocus) }} />
       )}
 
-      <ParseDataDebug data={review} report={rewards.report} />
+      <ParseDataDebug data={review} report={rewards.report}
+        rewards={<RewardIntelligence state={rewards} transactions={review.transactions_raw || NO_ROWS} cardKnown={!!currentCardId} onPickCard={() => setPickerOpen(true)} />} />
     </div>
     </>
   )

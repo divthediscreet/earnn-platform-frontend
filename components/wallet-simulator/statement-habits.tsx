@@ -289,6 +289,7 @@ const toneColor = { good: '#00A67E', warn: '#B8860B', bad: '#C0392B', neutral: '
 export function HabitsSection({ txns, header, start, end }: { txns: Txn[]; header: Record<string, any>; start: Date | null; end: Date | null }) {
   const result = useMemo(() => computeHabits(txns, header, start, end), [txns, header, start, end])
   const [showAll, setShowAll] = useState(false)
+  const [expanded, setExpanded] = useState(false)   // habits start closed: the user opens them
   if (!result) return null
   const { habits, health } = result
   const shown = showAll ? habits : habits.slice(0, 3)
@@ -321,9 +322,16 @@ export function HabitsSection({ txns, header, start, end }: { txns: Txn[]; heade
         </div>
       )}
 
-      <h3 style={{ margin: '16px 0 10px', fontSize: 18, fontWeight: 800, color: '#0D1828' }}>Your money habits</h3>
+      <h3 style={{ margin: '16px 0 0' }}>
+        <button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded}
+          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '14px 16px', borderRadius: 12, border: '1px solid #D6E0F5', background: 'white', cursor: 'pointer', font: 'inherit', textAlign: 'left' }}>
+          <span style={{ fontSize: 18, fontWeight: 800, color: '#0D1828' }}>Your money habits <span style={{ color: '#9DAEC8', fontWeight: 700 }}>({habits.length})</span></span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: NAVY, whiteSpace: 'nowrap' }}>{expanded ? 'Hide ▴' : 'See ▾'}</span>
+        </button>
+      </h3>
 
-      <div className="sh-grid">
+      {expanded && <>
+      <div className="sh-grid" style={{ marginTop: 10 }}>
         {shown.map(h => (
           <div key={h.key} style={{ background: 'white', border: `1px solid ${h.tone === 'warn' ? '#F5DFA0' : '#D6E0F5'}`, borderRadius: 12, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#0D1828' }}>
@@ -341,6 +349,7 @@ export function HabitsSection({ txns, header, start, end }: { txns: Txn[]; heade
           {showAll ? 'Show fewer habits' : `Show ${habits.length - 3} more habit${habits.length - 3 === 1 ? '' : 's'}`}
         </button>
       )}
+      </>}
     </div>
   )
 }

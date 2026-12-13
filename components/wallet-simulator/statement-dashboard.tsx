@@ -12,7 +12,8 @@ import { HabitsSection } from './statement-habits'
 import { SpendBars } from './statement-bars'
 import { StatementSummary } from './statement-summary'
 import { RecurringSection } from './statement-recurring'
-import { LowEarnSection } from './statement-low-earn'
+import { LowEarnSection, type FocusSpend } from './statement-low-earn'
+import type { RewardMode } from '@/lib/wallet-simulator/api'
 import type { useStatementReport } from './statement-rewards'
 import { InstalmentPlanModal, InstalmentPlansModal, type InstalmentPlan } from './statement-instalments'
 
@@ -39,10 +40,12 @@ function TxnRow({ t, last }: { t: Txn; last: boolean }) {
   )
 }
 
-export function StatementDashboard({ review, fxFeePct, cardKnown, rewards, onPickCard }: {
+export function StatementDashboard({ review, fxFeePct, cardKnown, rewards, onPickCard, onFindCards, finding, salary, focusMode, cardId }: {
   review: any; fxFeePct?: number | null; cardKnown?: boolean
   /** the reward report for the user's card (shared with the Rewards view), for the purchases that earned little */
   rewards?: ReturnType<typeof useStatementReport>; onPickCard?: () => void
+  onFindCards?: (focus: FocusSpend) => void; finding?: boolean
+  salary?: number; focusMode?: RewardMode | null; cardId?: string | null
 }) {
   const summary: SummaryRow[] = review.spend_summary || []
   const txns: Txn[] = review.transactions_raw || []
@@ -179,7 +182,7 @@ export function StatementDashboard({ review, fxFeePct, cardKnown, rewards, onPic
       <RecurringSection debits={debits} />
 
       {/* 5. purchases this card rewarded at a reduced rate or not at all */}
-      {rewards && <LowEarnSection state={rewards} transactions={txns} cardKnown={!!cardKnown} onPickCard={onPickCard} />}
+      {rewards && <LowEarnSection state={rewards} transactions={txns} cardKnown={!!cardKnown} onPickCard={onPickCard} onFindCards={onFindCards} finding={finding} salary={salary ?? 0} mode={focusMode ?? null} cardId={cardId ?? null} />}
     </div>
   )
 }

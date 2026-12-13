@@ -32,15 +32,16 @@ export default function StatementAnalysisPage() {
   const submitStatement = async (s: StatementSubmit) => {
     setError('')
     setLoading(true)
-    const request: SimulatorRequest = { spend_summary: s.spend_summary, salary_aed: s.salary_aed, reward_mode: 'cashback' }
+    const request: SimulatorRequest = { spend_summary: s.spend_summary, salary_aed: s.salary_aed, reward_mode: s.rewardMode }
     try {
       const [result, current] = await Promise.all([
         recommendWallet(request),
         s.currentCardId ? evaluateWallet(request, [s.currentCardId]).catch(() => null) : Promise.resolve(null),
       ])
-      saveSession({ request, result })
+      saveSession({ request, result, focus: s.focus })
       if (current) {
-        setGap(buildGapData(result.recommendation.wallet, current.wallet, result.spend.groups))
+        // the same pick the result page shows first, so the two screens quote one figure
+        setGap(buildGapData(result.strategies?.[0]?.wallet ?? result.recommendation.wallet, current.wallet, result.spend.groups, s.rewardMode, !!s.focus))
         return // the popup sits on top of the loading screen; its button continues to the result page
       }
       router.push('/analyse/result')

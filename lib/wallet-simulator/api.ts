@@ -357,7 +357,11 @@ export async function listSimulatorCards(mode: RewardMode = 'cashback', signal?:
 /** Session handoff from the spend form to the result page (same pattern as Analyse → Results). */
 export const SIMULATOR_SESSION_KEY = 'earnn_simulator'
 
-export type SimulatorSession = { request: SimulatorRequest; result: RecommendResponse }
+export type SimulatorSession = {
+  request: SimulatorRequest; result: RecommendResponse
+  /** the search covered only some of the user's spend (the statement purchases that earned little) */
+  focus?: { amount_aed: number; categories: string[] }
+}
 
 export function saveSession(session: SimulatorSession) {
   try { sessionStorage.setItem(SIMULATOR_SESSION_KEY, JSON.stringify(session)) } catch { /* storage full/blocked */ }

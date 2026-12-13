@@ -4,19 +4,23 @@
 // cashback the user's current card misses against the best wallet, before they continue to the result page.
 
 import React from 'react'
-import type { SpendGroup, Wallet } from '@/lib/wallet-simulator/api'
+import type { RewardMode, SpendGroup, Wallet } from '@/lib/wallet-simulator/api'
 
 export type GapData = {
+  /** 'miles': every reward figure here is in miles, not AED. */
+  mode?:          RewardMode
   monthlyDiff:    number
   annualDiff:     number
   currentMonthly: number
   isWinning:      boolean
   categoryGaps:   { label: string; current: number; diff: number }[]
   spendNumbers:   Record<string, number>
+  /** the search covered only the low-reward purchases, so any gain is worth showing */
+  focused?:       boolean
 }
 
 /** Gap between the best wallet and the user's current card on the same spend (reward figures come straight from the backend). */
-export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[]): GapData {
+export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[], mode: RewardMode = 'cashback', focused = false): GapData {
   const labels = new Map(groups.map(g => [g.group, g.label]))
   const sum = (w: Wallet) => {
     const m = new Map<string, number>()
@@ -31,7 +35,7 @@ export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[]
     .slice(0, 4)
   const monthlyDiff = best.monthly_reward_aed - current.monthly_reward_aed
   return {
-    monthlyDiff, annualDiff: monthlyDiff * 12, currentMonthly: current.monthly_reward_aed, isWinning: monthlyDiff <= 0, categoryGaps,
+    mode, focused, monthlyDiff, annualDiff: monthlyDiff * 12, currentMonthly: current.monthly_reward_aed, isWinning: monthlyDiff <= 0, categoryGaps,
     spendNumbers: Object.fromEntries(groups.map(g => [g.group, g.monthly_spend_aed])),
   }
 }
@@ -77,14 +81,19 @@ export function ComparisonPopup({ data, onContinue }: {
 }) {
   const monthly = Math.round(Math.abs(data.monthlyDiff))
   const annual  = Math.round(Math.abs(data.annualDiff))
+  const miles   = data.mode === 'miles'
+  const unit    = miles ? 'miles' : 'AED'
+  const amt     = (n: number) => miles ? `${Math.round(n).toLocaleString('en-AE')} miles` : `AED ${Math.round(n).toLocaleString('en-AE')}`
   const witty   = getWittyMessage(data.spendNumbers, annual)
   const currentEarns = Math.round(data.currentMonthly)
   const potential    = currentEarns + monthly
   const fillPct      = potential > 0 ? Math.round((currentEarns / potential) * 100) : 0
-  const isGoodCard   = data.isWinning || monthly < 100
+  // under AED 100 a month (or, for miles, within 5% of the best) there is nothing worth showing
+  const isGoodCard   = data.isWinning || (data.focused ? monthly < 1 : miles ? monthly < potential * 0.05 : monthly < 100)
 
   // Contextual annual-loss tagline based on AED value
   const annualTagline = (() => {
+    if (miles) return 'Those are miles you could be flying on.'
     if (annual < 1200)  return null  // handled separately
     if (annual < 2400)  return "That's a new outfit you keep scrolling past every month."
     if (annual < 4800)  return "That's an iPhone you could be holding right now."
@@ -126,15 +135,15 @@ export function ComparisonPopup({ data, onContinue }: {
             <g style={{ animation: 'cmp-note1 1.6s ease-out infinite' }}>
               <rect x="54" y="42" width="30" height="17" rx="3" fill="#4ade80" opacity=".9"/>
               <rect x="56" y="45" width="26" height="11" rx="1" fill="#16a34a" opacity=".35"/>
-              <text x="69" y="55" fontSize="6" fill="#fff" textAnchor="middle" fontWeight="bold">AED</text>
+              <text x="69" y="55" fontSize="6" fill="#fff" textAnchor="middle" fontWeight="bold">{unit}</text>
             </g>
             <g style={{ animation: 'cmp-note2 1.6s ease-out .5s infinite' }}>
               <rect x="50" y="65" width="27" height="15" rx="3" fill="#34d399" opacity=".85"/>
-              <text x="64" y="76" fontSize="5" fill="#fff" textAnchor="middle" fontWeight="bold">AED</text>
+              <text x="64" y="76" fontSize="5" fill="#fff" textAnchor="middle" fontWeight="bold">{unit}</text>
             </g>
             <g style={{ animation: 'cmp-note3 1.6s ease-out 1s infinite' }}>
               <rect x="57" y="30" width="34" height="18" rx="3" fill="#6ee7b7" opacity=".8"/>
-              <text x="74" y="42" fontSize="6" fill="#065f46" textAnchor="middle" fontWeight="bold">AED</text>
+              <text x="74" y="42" fontSize="6" fill="#065f46" textAnchor="middle" fontWeight="bold">{unit}</text>
             </g>
             {/* Gold coins */}
             <circle cx="66" cy="48" r="8" fill="#fbbf24" style={{ animation: 'cmp-fly1 1.6s ease-out .2s infinite' }}/>
@@ -229,10 +238,10 @@ export function ComparisonPopup({ data, onContinue }: {
             <div style={{ fontSize: 'clamp(44px,11vw,68px)', fontWeight: 800, color: '#ea580c', lineHeight: 1, letterSpacing: '-2px', fontVariantNumeric: 'tabular-nums' }}>
               {monthly.toLocaleString('en-AE')}
             </div>
-            <div style={{ fontSize: 16, color: '#d97706', marginTop: 2, fontWeight: 700 }}>AED</div>
+            <div style={{ fontSize: 16, color: '#d97706', marginTop: 2, fontWeight: 700 }}>{unit}</div>
             {annualTagline && (
               <div style={{ fontSize: 12, color: '#6b7280', marginTop: 6, lineHeight: 1.4 }}>
-                AED {annual.toLocaleString('en-AE')}/year — {annualTagline}
+                {amt(annual)}/year — {annualTagline}
               </div>
             )}
             <div style={{ marginTop: 10 }}>
@@ -240,8 +249,8 @@ export function ComparisonPopup({ data, onContinue }: {
                 <div style={{ height: '100%', width: `${fillPct}%`, background: '#ea580c', borderRadius: 3 }}/>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                <span style={{ fontSize: 10, color: '#9ca3af' }}>Your card: AED {currentEarns}/mo</span>
-                <span style={{ fontSize: 10, color: '#9ca3af' }}>Potential: AED {potential}/mo</span>
+                <span style={{ fontSize: 10, color: '#9ca3af' }}>Your card: {amt(currentEarns)}/mo</span>
+                <span style={{ fontSize: 10, color: '#9ca3af' }}>Potential: {amt(potential)}/mo</span>
               </div>
             </div>
           </div>
@@ -253,7 +262,7 @@ export function ComparisonPopup({ data, onContinue }: {
                 <span style={{ fontSize: 10, fontWeight: 600, color: '#b45309', letterSpacing: '.06em' }}>WHERE YOU&apos;RE MISSING REWARDS AGAINST CURRENT CARD</span>
                 <span style={{ fontSize: 10, color: '#9ca3af' }}>vs what&apos;s possible</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 58px 64px', borderTop: '0.5px solid #fcd34d' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 64px', borderTop: '0.5px solid #fcd34d' }}>
                 {['Category', 'You earn', 'Gap'].map((h, i) => (
                   <span key={h} style={{ fontSize: 10, color: '#9ca3af', padding: '5px 0 4px', borderBottom: '0.5px solid #fef3c7', textAlign: i > 0 ? 'right' : 'left' }}>{h}</span>
                 ))}
@@ -261,7 +270,7 @@ export function ComparisonPopup({ data, onContinue }: {
                   <React.Fragment key={g.label}>
                     <span style={{ fontSize: 12, padding: '6px 0', borderBottom: i < arr.length - 1 ? '0.5px solid #fef3c7' : 'none', color: '#7c2d12' }}>{g.label}</span>
                     <span style={{ fontSize: 12, padding: '6px 0', borderBottom: i < arr.length - 1 ? '0.5px solid #fef3c7' : 'none', color: '#9ca3af', textAlign: 'right' }}>
-                      {g.current > 0 ? `AED ${g.current}` : '—'}
+                      {g.current > 0 ? amt(g.current) : '—'}
                     </span>
                     <span style={{ fontSize: 12, padding: '6px 0', borderBottom: i < arr.length - 1 ? '0.5px solid #fef3c7' : 'none', color: '#16a34a', fontWeight: 600, textAlign: 'right' }}>
                       {g.diff > 0 ? `+${g.diff}` : '—'}
@@ -271,7 +280,7 @@ export function ComparisonPopup({ data, onContinue }: {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 8, marginTop: 4, borderTop: '0.5px solid #fcd34d' }}>
                 <span style={{ fontSize: 11, color: '#b45309', fontWeight: 600 }}>Total monthly loss</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: '#ea580c' }}>AED {monthly.toLocaleString('en-AE')} / mo</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: '#ea580c' }}>{amt(monthly)} / mo</span>
               </div>
             </div>
           )}
