@@ -6,8 +6,10 @@
 // Difference from the old page: the review lists spend per GRANULAR category (the old one rolled it up to
 // the 13 parent categories), and the statement's granular spend_summary feeds the simulator directly.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { uploadStatement, fetchCardDetail, getCardImageUrl } from '@/lib/api'
+import { StatementHero } from './statement-hero'
+import { useFocusComparison } from './focus-compare'
 import { saveStatementReview } from '@/lib/statement-review-store'
 import type { FocusSpend } from './statement-low-earn'
 import { listSimulatorCards, type RewardMode, type StatementSpendRow } from '@/lib/wallet-simulator/api'
@@ -343,12 +345,18 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   const total = split.reduce((s, r) => s + r.amount, 0)
   const salaryNum = parseFloat(salary) || 0
 
+  // the hero quotes this run: the same spend, salary and view its button sends
+  const wholeSpend = useMemo(() => ((review.spend_summary || []) as SummaryRow[]).map(r => ({
+    earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
+  })), [review])
+  const wholeCompare = useFocusComparison(wholeSpend, salaryNum, supported ? rewardMode : null, currentCardId && cardIn(rewardMode) ? currentCardId : null)
+
   const proceed = (salaryOverride?: number, focus?: FocusSpend | null) => {
     const salaryValue = salaryOverride ?? salaryNum
     if (total <= 0) return setReviewError('No categorised spend was found in this statement.')
     if (salaryValue <= 0) { setReviewError(''); setPendingFocus(focus ?? null); return setAskSalary(true) }
     setReviewError('')
-    const mode: RewardMode = focus ? focusMode : rewardMode // "Find a card for these" covers only those purchases
+    const mode: RewardMode = focus ? focusMode : rewardMode // "Find me a better card for these" covers only those purchases
     onSubmit({
       spend_summary: focus ? focus.spend_summary : (review.spend_summary as SummaryRow[]).map(r => ({
         earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
@@ -442,13 +450,9 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         salary={salaryNum} focusMode={supported ? focusMode : null} cardId={currentCardId && cardIn(focusMode) ? currentCardId : null} />
 
       {/* the main feature: better cards for the whole statement */}
-      <section aria-label="Find better cards for all your spending" style={{ border: '2px solid #0E3785', borderRadius: 18, background: 'white', padding: 'clamp(16px, 3vw, 24px)', marginTop: 8 }}>
-      <h2 style={{ margin: 0, fontSize: 'clamp(20px, 3.4vw, 26px)', fontWeight: 800, color: '#0D1828', letterSpacing: '-0.4px', textAlign: 'center' }}>
-        Get more {rewardMode === 'miles' ? 'miles' : 'cashback'} from all your spending
-      </h2>
-      <p style={{ margin: '6px auto 18px', maxWidth: 620, fontSize: 14, color: '#5A6A85', lineHeight: 1.5, textAlign: 'center' }}>
-        We check all your purchases on this statement, AED {Math.round(total).toLocaleString('en-AE')}, against UAE cards and show the best card, or set of up to three, for you.
-      </p>
+      <StatementHero compare={wholeCompare} mode={rewardMode} total={total} submitting={submitting} onFind={() => proceed()}
+        currentCard={currentCardId ? { id: currentCardId, name: cardInfo?.card_name ?? 'Your card', bank: cardInfo?.bank_name ?? null } : null}
+        controls={<>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
         <label className="sim-salary">
           <span>Monthly salary</span>
@@ -467,23 +471,16 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         </div>
       </div>
 
-      {(reviewError || submitError) && <div style={{ background: '#FFF3F0', border: '1px solid #FFD0C8', borderRadius: 8, padding: '12px 16px', color: '#C0392B', fontSize: 14, marginBottom: 20 }}>⚠️ {reviewError || submitError}</div>}
+      {(reviewError || submitError) && <div style={{ background: '#FFF3F0', border: '1px solid #FFD0C8', borderRadius: 8, padding: '12px 16px', color: '#C0392B', fontSize: 14, marginBottom: 12 }}>⚠️ {reviewError || submitError}</div>}
 
       {cardUnsupported && (
-        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
+        <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 10, background: '#FFF8E6', border: '1px solid #F5DFA0', color: '#7A5B00', fontSize: 13, lineHeight: 1.45 }}>
           {cardIn(rewardMode === 'miles' ? 'cashback' : 'miles')
             ? `Your current card is compared under ${rewardMode === 'miles' ? 'Cashback' : 'Miles'}. Switch above to include it.`
             : 'We cannot compare your current card yet, so it is left out of this comparison.'}
         </div>
       )}
-
-      <button type="button" onClick={() => proceed()} disabled={submitting} style={{
-        width: '100%', padding: '18px', fontSize: 17, fontWeight: 700, border: 'none', borderRadius: 10,
-        background: submitting ? '#6B8EC7' : '#0E3785', color: 'white', cursor: submitting ? 'default' : 'pointer', boxShadow: '0 6px 20px rgba(14,55,133,0.25)',
-      }}>
-        {submitting ? 'Finding your best cards…' : 'Find my best cards →'}
-      </button>
-      </section>
+        </>} />
 
       {askSalary && (
         <SalaryPrompt salary={salary} setSalary={setSalary} onClose={() => setAskSalary(false)}

@@ -15,12 +15,10 @@ export type GapData = {
   isWinning:      boolean
   categoryGaps:   { label: string; current: number; diff: number }[]
   spendNumbers:   Record<string, number>
-  /** the search covered only the low-reward purchases, so any gain is worth showing */
-  focused?:       boolean
 }
 
 /** Gap between the best wallet and the user's current card on the same spend (reward figures come straight from the backend). */
-export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[], mode: RewardMode = 'cashback', focused = false): GapData {
+export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[], mode: RewardMode = 'cashback'): GapData {
   const labels = new Map(groups.map(g => [g.group, g.label]))
   const sum = (w: Wallet) => {
     const m = new Map<string, number>()
@@ -35,9 +33,15 @@ export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[]
     .slice(0, 4)
   const monthlyDiff = best.monthly_reward_aed - current.monthly_reward_aed
   return {
-    mode, focused, monthlyDiff, annualDiff: monthlyDiff * 12, currentMonthly: current.monthly_reward_aed, isWinning: monthlyDiff <= 0, categoryGaps,
+    mode, monthlyDiff, annualDiff: monthlyDiff * 12, currentMonthly: current.monthly_reward_aed, isWinning: monthlyDiff <= 0, categoryGaps,
     spendNumbers: Object.fromEntries(groups.map(g => [g.group, g.monthly_spend_aed])),
   }
+}
+
+/** Under AED 100 a month (for miles, within 5% of the best) there is nothing worth showing. */
+export function isAlreadyGood(diff: number, currentMonthly: number, mode: RewardMode): boolean {
+  const gain = Math.round(Math.abs(diff))
+  return diff <= 0 || (mode === 'miles' ? gain < (Math.round(currentMonthly) + gain) * 0.05 : gain < 100)
 }
 
 // the simulator's spend groups -> the message keys below
@@ -88,8 +92,7 @@ export function ComparisonPopup({ data, onContinue }: {
   const currentEarns = Math.round(data.currentMonthly)
   const potential    = currentEarns + monthly
   const fillPct      = potential > 0 ? Math.round((currentEarns / potential) * 100) : 0
-  // under AED 100 a month (or, for miles, within 5% of the best) there is nothing worth showing
-  const isGoodCard   = data.isWinning || (data.focused ? monthly < 1 : miles ? monthly < potential * 0.05 : monthly < 100)
+  const isGoodCard   = data.isWinning || isAlreadyGood(data.monthlyDiff, data.currentMonthly, data.mode ?? 'cashback')
 
   // Contextual annual-loss tagline based on AED value
   const annualTagline = (() => {

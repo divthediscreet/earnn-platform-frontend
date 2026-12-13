@@ -15,6 +15,12 @@
 .exploreFoot b{color:var(--earnn-blue)}
 .exploreFoot:hover b{text-decoration:underline}
 .mobileMenuButton,.mobileNavMenu{display:none}
+/* five links: tighten them on narrower desktops so they do not run into the logo (the link styles are inline) */
+@media(min-width:1001px) and (max-width:1180px){
+  .desktopNav{gap:0!important}
+  .desktopNav a,.desktopNav .toolsButton{font-size:13px!important;padding-left:7px!important;padding-right:7px!important}
+  .toolsMenu a{font-size:inherit!important}
+}
 @media(max-width:1000px){
   .desktopNav{display:none!important}
   .mobileMenuButton{display:grid;place-items:center;width:42px;height:42px;border-radius:10px;border:1px solid var(--earnn-border);background:white;color:var(--earnn-blue);font-size:22px;cursor:pointer}

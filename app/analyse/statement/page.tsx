@@ -24,7 +24,7 @@ export default function StatementAnalysisPage() {
     const r = loadStatementReview()
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReview(r)
-    if (!r) router.replace('/find-my-best-cards')
+    if (!r) router.replace('/analyze-my-statement')
     loadCardIds().then(ids => { preloadCardImages(ids); setAnimCardIds(ids) })
   }, [router])
 
@@ -36,12 +36,13 @@ export default function StatementAnalysisPage() {
     try {
       const [result, current] = await Promise.all([
         recommendWallet(request),
-        s.currentCardId ? evaluateWallet(request, [s.currentCardId]).catch(() => null) : Promise.resolve(null),
+        // the focused search goes straight to the result: the statement page has already shown the comparison
+        s.currentCardId && !s.focus ? evaluateWallet(request, [s.currentCardId]).catch(() => null) : Promise.resolve(null),
       ])
       saveSession({ request, result, focus: s.focus })
       if (current) {
         // the same pick the result page shows first, so the two screens quote one figure
-        setGap(buildGapData(result.strategies?.[0]?.wallet ?? result.recommendation.wallet, current.wallet, result.spend.groups, s.rewardMode, !!s.focus))
+        setGap(buildGapData(result.strategies?.[0]?.wallet ?? result.recommendation.wallet, current.wallet, result.spend.groups, s.rewardMode))
         return // the popup sits on top of the loading screen; its button continues to the result page
       }
       router.push('/analyse/result')
@@ -62,7 +63,7 @@ export default function StatementAnalysisPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 16px' }}>
         {/* keyed by the statement: a different statement starts with fresh card, tab and reward state */}
         <StatementReview key={String(review.statement_ref || review.document_key || '')} review={review} onSubmit={submitStatement} submitting={loading} submitError={error}
-          onBack={() => { clearStatementReview(); router.push('/find-my-best-cards') }} />
+          onBack={() => { clearStatementReview(); router.push('/analyze-my-statement') }} />
       </div>
 
       {loading && (

@@ -57,6 +57,9 @@ export default function Navbar() {
           <Link href="/find-my-best-cards" style={navLinkStyle}>
             Best Card for Me
           </Link>
+          <Link href="/analyze-my-statement" style={navLinkStyle}>
+            Analyze My Statement
+          </Link>
           {/* Analyze-old (/analyse-old) is hidden from the nav for now; the page still works by URL. To be deleted later. */}
           <Link href="/merchant-lookup" style={navLinkStyle}>
             Check Before You Pay
@@ -92,6 +95,7 @@ export default function Navbar() {
       {menuOpen && (
         <div className={styles.mobileNavMenu}>
           <Link href="/find-my-best-cards" onClick={() => setMenuOpen(false)}>Best Card for Me</Link>
+          <Link href="/analyze-my-statement" onClick={() => setMenuOpen(false)}>Analyze My Statement</Link>
           <Link href="/merchant-lookup" onClick={() => setMenuOpen(false)}>Check Before You Pay</Link>
           <Link href="/trip-planner" onClick={() => setMenuOpen(false)}>Turn Spending into Flights</Link>
           <span className={styles.mobileGroup}>Explore More</span>

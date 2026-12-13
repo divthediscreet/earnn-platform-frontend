@@ -2,7 +2,7 @@
 
 // "Missed rewards": the purchases this card rewarded at a reduced rate or not at all, from the same Simulate
 // report as the raw-data Rewards tab (useStatementReport). "Potential" and "missed" come from the wallet engine run on
-// those purchases only (useFocusComparison), the same run "Find a card for these" shows.
+// those purchases only (useFocusComparison), the same run "Find me a better card for these" shows.
 // In the miles view no AED reward value is written.
 
 import { useMemo, useState } from 'react'
@@ -28,7 +28,7 @@ function units(rep: StatementReport, n: number): string {
 }
 const rateText = (rep: StatementReport, rate: number) => rep.view === 'miles' ? `${parseFloat((rate * 100).toFixed(1))} miles per AED 100` : pct(rate)
 
-/** The purchases that earned little, as spend by category: what "Find a card for these" simulates. */
+/** The purchases that earned little, as spend by category: what "Find me a better card for these" simulates. */
 export type FocusSpend = { spend_summary: { earnn_category_granular_code: string; total_spend_aed: number }[]; amount_aed: number; categories: string[] }
 
 export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onFindCards, finding, salary, mode, cardId }: {
@@ -92,14 +92,14 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
     )
   }
 
-  // the engine's figures, rounded the way the comparison pop-up rounds them
+  // the engine's figures, in whole miles or dirhams
   const miles = mode === 'miles'
   const amt = (n: number) => miles ? `${Math.round(n).toLocaleString('en-AE')} miles` : `AED ${Math.round(n).toLocaleString('en-AE')}`
-  const ready = compare.status === 'ready' ? compare : null
+  const ready = compare.status === 'ready' && compare.current ? { best: compare.best, current: compare.current } : null
   const got = ready ? Math.round(ready.current.monthly_reward_aed) : 0
   const missed = ready ? Math.max(0, Math.round(ready.best.monthly_reward_aed - ready.current.monthly_reward_aed)) : 0
   const bigMiss = missed >= 1
-  // rounded after multiplying, as the pop-up does, so the yearly figures match too
+  // rounded after multiplying, not before
   const yearly = ready ? Math.round(Math.abs((ready.best.monthly_reward_aed - ready.current.monthly_reward_aed) * 12)) : 0
   const times = got > 0 ? Math.round((got + missed) / got) : 0
   const sameUnit = (rep.view === 'miles') === miles // the per-purchase figures come from the report, in its own unit
@@ -204,7 +204,7 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
         )}
         <button type="button" onClick={findCards} disabled={!onFindCards || finding}
           style={{ marginLeft: 'auto', background: 'white', color: '#0E3785', border: '1.5px solid #0E3785', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: finding ? 'default' : 'pointer', whiteSpace: 'nowrap' }}>
-          {finding ? 'Finding cards…' : 'Find a card for these ›'}
+          {finding ? 'Finding cards…' : 'Find me a better card for these ›'}
         </button>
       </div>
     </section>
