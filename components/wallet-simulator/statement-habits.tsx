@@ -260,9 +260,10 @@ export function computeHabits(txns: Txn[], header: Record<string, any>, start: D
       note: u > 0.5 ? 'High. Under 30% is the usual guide for a healthy credit score.' : u > 0.3 ? 'A little above the 30% guide.' : 'Comfortably under the 30% guide.',
       tone: u > 0.5 ? 'bad' : u > 0.3 ? 'warn' : 'good' })
   }
-  const prev = num(header.previous_balance_aed), paid = num(header.payment_received_credit)
+  const pb = header.previous_bill   // the backend's final answer (each bank's own rule already applied)
+  const prev = pb ? num(pb.previous_bill_due_aed) : num(header.previous_balance_aed), paid = pb ? num(pb.paid_aed) : num(header.payment_received_credit)
   if (prev > 0) {
-    const full = paid >= prev * 0.98
+    const full = pb ? !!pb.paid_in_full : paid >= prev * 0.98
     health.push({ label: 'Last bill', value: full ? 'Paid in full' : paid > 0 ? 'Part paid' : 'Not paid',
       note: full ? 'No interest on purchases. This is the best habit.' : `You paid ${aed(paid)} of ${aed(prev)}. The rest carries interest.`, tone: full ? 'good' : 'bad' })
   }

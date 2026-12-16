@@ -5,6 +5,7 @@
 
 import React from 'react'
 import type { RewardMode, SpendGroup, Wallet } from '@/lib/wallet-simulator/api'
+import { worthSwitching } from './worth-switching'
 
 export type GapData = {
   /** 'miles': every reward figure here is in miles, not AED. */
@@ -38,10 +39,9 @@ export function buildGapData(best: Wallet, current: Wallet, groups: SpendGroup[]
   }
 }
 
-/** Under AED 100 a month (for miles, within 5% of the best) there is nothing worth showing. */
+/** Nothing worth showing: no gain, or a gain under max(AED 30, 10% of what the card earns now) (see worth-switching.ts). */
 export function isAlreadyGood(diff: number, currentMonthly: number, mode: RewardMode): boolean {
-  const gain = Math.round(Math.abs(diff))
-  return diff <= 0 || (mode === 'miles' ? gain < (Math.round(currentMonthly) + gain) * 0.05 : gain < 100)
+  return diff <= 0 || !worthSwitching(Math.round(Math.abs(diff)), currentMonthly, mode)
 }
 
 // the simulator's spend groups -> the message keys below

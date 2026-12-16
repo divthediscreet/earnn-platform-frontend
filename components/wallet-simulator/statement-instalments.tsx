@@ -17,6 +17,7 @@ export type InstalmentPlan = {
   merchant?: string | null
   origin_date?: string | null           // when the plan started (ISO)
   instalment_amount_aed?: number | null
+  billed_in_amount_due?: boolean | null   // false: the bank prints this plan outside the amount due (set by the bank's own profile)
   instalment_n?: number | null
   instalment_count?: number | null
   pending_instalments?: number | null
@@ -220,7 +221,7 @@ export function InstalmentPlanModal({ plan, onClose }: { plan: InstalmentPlan; o
         <div>
           <Fact label="What it is for" value={p.merchant ? title : (p.plan_name ? tidy(p.plan_name) : '—')} note={p.merchant ? null : 'The bank does not print the merchant for this plan'} />
           <Fact label="Principal" value={money(p.principal_aed)} note={p.principal_aed == null ? 'Not printed on this statement' : 'The amount put on instalments'} />
-          <Fact label="Monthly instalment" value={money(p.instalment_amount_aed)} note="Billed on this statement" />
+          <Fact label="Monthly instalment" value={money(p.instalment_amount_aed)} note={p.billed_in_amount_due === false ? "Not part of this statement's amount due" : "Billed on this statement"} />
           <Fact label="Paid so far" value={money(p.paid_to_date_aed)} note={p.instalment_n ? `${p.instalment_n} instalment${p.instalment_n === 1 ? '' : 's'}, this one included` : null} />
           <Fact label="Left to pay" value={money(p.remaining_aed)} note={remainingNote} strong />
           <Fact label="Total you will pay" value={money(p.total_payable_aed)} note={p.instalment_count ? `${p.instalment_count} × ${money(p.instalment_amount_aed)}` : null} />

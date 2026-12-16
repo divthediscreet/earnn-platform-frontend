@@ -7,6 +7,7 @@ import type { RewardMode } from '@/lib/wallet-simulator/api'
 import { CardArt, useCountUp } from './card-art'
 import type { FocusComparison } from './focus-compare'
 import { isAlreadyGood } from './gap-popup'
+import { isSameCard } from './worth-switching'
 
 const GOLD = '#FFC933'
 const MINT = '#4ADE9C'
@@ -29,7 +30,8 @@ export function StatementHero({ compare, mode, total, currentCard, submitting, o
   const fees = best ? Math.round(best.total_fee_aed) : 0
   const extraFees = best && current ? best.total_fee_aed - current.total_fee_aed : 0
   const afterFees = Math.round(diff * 12 - extraFees) // cashback only: miles cannot be netted against a fee in AED
-  const good = !!current && !!best && (isAlreadyGood(diff, current.monthly_reward_aed, mode) || (!miles && afterFees <= 0))
+  const sameCard = isSameCard(best, currentCard?.id)
+  const good = !!current && !!best && (sameCard || isAlreadyGood(diff, current.monthly_reward_aed, mode) || (!miles && afterFees <= 0))
   const promo = !!current && !good
   const times = promo && got > 0 ? (got + gain) / got : 0
 
@@ -133,7 +135,7 @@ export function StatementHero({ compare, mode, total, currentCard, submitting, o
         </div>
 
         {best && (
-          <div className="sh-vs" style={current ? undefined : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
+          <div className="sh-vs" style={current && !sameCard ? undefined : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
             {current && (
               <>
                 <div className="sh-box">
@@ -142,9 +144,12 @@ export function StatementHero({ compare, mode, total, currentCard, submitting, o
                   <div style={{ fontSize: 24, fontWeight: 900, marginTop: 8 }}>{amt(got)}<span style={{ fontSize: 12, fontWeight: 600, color: '#C9D8F5' }}> / month</span></div>
                   <div className="sh-bar"><i style={{ width: `${Math.max(3, Math.min(100, got / Math.max(got + gain, 1) * 100))}%`, background: '#FF8B7B' }} /></div>
                 </div>
-                <div aria-hidden className="sh-arrow">→</div>
+                {!sameCard && <div aria-hidden className="sh-arrow">→</div>}
               </>
             )}
+            {sameCard ? (
+              <div style={{ fontSize: 13, color: '#C9D8F5', lineHeight: 1.5, gridColumn: '1 / -1' }}>Your card is already the best one we found for this spending, so there is nothing to switch to.</div>
+            ) : (
             <div className="sh-box best">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', color: MINT }}>WHAT WE SUGGEST</span>
@@ -161,6 +166,7 @@ export function StatementHero({ compare, mode, total, currentCard, submitting, o
               <div style={{ fontSize: 24, fontWeight: 900, marginTop: 8 }}>{amt(best.monthly_reward_aed)}<span style={{ fontSize: 12, fontWeight: 600, color: '#C9D8F5' }}> / month</span></div>
               <div className="sh-bar"><i style={{ width: '100%', background: MINT }} /></div>
             </div>
+            )}
           </div>
         )}
 

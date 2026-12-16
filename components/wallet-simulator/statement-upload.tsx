@@ -450,7 +450,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
         salary={salaryNum} focusMode={supported ? focusMode : null} cardId={currentCardId && cardIn(focusMode) ? currentCardId : null} />
 
       {/* the main feature: better cards for the whole statement */}
-      <StatementHero compare={wholeCompare} mode={rewardMode} total={total} submitting={submitting} onFind={() => proceed()}
+      {total > 0 && <StatementHero compare={wholeCompare} mode={rewardMode} total={total} submitting={submitting} onFind={() => proceed()}
         currentCard={currentCardId ? { id: currentCardId, name: cardInfo?.card_name ?? 'Your card', bank: cardInfo?.bank_name ?? null } : null}
         controls={<>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
@@ -480,7 +480,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
             : 'We cannot compare your current card yet, so it is left out of this comparison.'}
         </div>
       )}
-        </>} />
+        </>} />}
 
       {askSalary && (
         <SalaryPrompt salary={salary} setSalary={setSalary} onClose={() => setAskSalary(false)}

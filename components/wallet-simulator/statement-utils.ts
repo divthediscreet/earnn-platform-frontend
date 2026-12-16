@@ -15,6 +15,10 @@ export type Txn = {
   industry_category_code?: string | null
   /** Source row on the statement, used to join a row to its reward. */
   transaction_id?: string | null
+  /** What a refund or reversal on this statement gave back to this purchase, and what the purchase really cost (the engine's figures). */
+  refunded_aed?: number | null; net_debit_aed?: number | null
+  /** The Top categories bar this purchase belongs to, as the backend decided (key and name). */
+  top_category_key?: string | null; top_category_label?: string | null
   /** An instalment whose purchase is on this same statement. */
   duplicate_instalment?: boolean
   /** Instalment rows: the plan this row pays (statement_header.instalment_plans) and which instalment it is. */
@@ -61,7 +65,8 @@ export function parseDate(s?: string | null): Date | null {
 export const fmtDay = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 export const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 export const merchantOf = (t: Txn) => (t.parent_merchant || t.merchant_name_clean || t.description_raw || 'Unknown').trim()
-export const debitOf = (t: Txn) => Number(t.debit_amount_aed) || 0
+/** What the row really cost: the debit less any refund or reversal the engine matched to it on this statement. */
+export const debitOf = (t: Txn) => t.net_debit_aed != null ? Number(t.net_debit_aed) || 0 : Number(t.debit_amount_aed) || 0
 
 /** Rows that are spending: purchases and instalment repayments. Interest / profit (Murabaha), fees (instalment fees too), VAT,
  *  payments, cash advances and bank adjustments (Wakala profit, bonus) are not spending. An instalment of a purchase that is on

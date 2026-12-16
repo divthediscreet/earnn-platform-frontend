@@ -7,6 +7,10 @@
 import { useState } from 'react'
 import { aed, aed2, codeOf, debitOf, fmtDay, groupFor, isForeign, isInstalment, isMapped, merchantOf, parseDate, prettify, OTHER_GROUP, INSTALMENT_GROUP, type Txn } from './statement-utils'
 
+/** One bar of Top categories as the backend decided it: group, name, amount, and the granular categories inside. */
+export type TopCategory = { key: string; label: string; amount_aed: number; count: number; granular: { code: string; label: string; amount_aed: number }[]; folded?: { label: string; amount_aed: number }[] }
+const PALETTE = ['#0E3785', '#2E7D5B', '#D9822B', '#7B4FB5', '#C2477A', '#1C9AA6', '#B8860B']
+
 type Bar = { key: string; label: string; amount: number; color: string; icon?: string; folded?: { label: string; amount: number }[] }
 
 const CAT_ACCENT = '#0E3785'
@@ -80,7 +84,8 @@ function TxnTable({ rows, accent, showMerchant, onOpenPlan }: { rows: Txn[]; acc
 /** Instalments are their own category; unmapped spend has no category of its own and goes to "Others". */
 const groupOfTxn = (t: Txn) => isInstalment(t) ? INSTALMENT_GROUP : codeOf(t) === 'unknown' ? OTHER_GROUP : groupFor(codeOf(t))
 
-export function SpendBars({ debits, total, onOpenPlan }: { debits: Txn[]; total: number; onOpenPlan?: (ref: string) => boolean }) {
+export function SpendBars({ debits, total, onOpenPlan, categories }: { debits: Txn[]; total: number; onOpenPlan?: (ref: string) => boolean; categories?: TopCategory[] | null }) {
+  const fromBackend = !!categories && categories.length > 0
   const [sel, setSel] = useState<{ kind: 'cat' | 'mer'; key: string } | null>(null)
   const [catFilter, setCatFilter] = useState('all')
   const toggle = (kind: 'cat' | 'mer') => (key: string) => { setCatFilter('all'); setSel(s => (s && s.kind === kind && s.key === key ? null : { kind, key })) }
@@ -108,6 +113,11 @@ export function SpendBars({ debits, total, onOpenPlan }: { debits: Txn[]; total:
     catBars = named.map(toBar)
     if (unmapped > 0) catBars.push({ key: '__other', label: 'Others', icon: '🗂️', amount: unmapped, color: '#9AA6BA', folded: [{ label: 'Uncategorised', amount: unmapped }] })
   }
+  if (fromBackend) {   // the backend decided the groups, their names and the order: only draw them
+    catBars = categories!.map((c, i) => c.key === 'other_remaining'
+      ? { key: '__other', label: c.label, icon: '🗂️', amount: c.amount_aed, color: '#9AA6BA', folded: (c.folded ?? []).map(f => ({ label: f.label, amount: f.amount_aed })) }
+      : { key: c.key, label: c.label, icon: c.key === 'instalments' ? '🧾' : undefined, amount: c.amount_aed, color: c.key === 'instalments' ? '#6B7A99' : PALETTE[i % PALETTE.length] })
+  }
   const merNamed: Bar[] = merchants.slice(0, MAX_BARS - 1).map(([name, amount]) => ({ key: name, label: name, amount, color: MER_ACCENT }))
   const merRest = total - merNamed.reduce((s, b) => s + b.amount, 0)
   const merBars: Bar[] = merRest >= 0.5 ? [...merNamed, { key: '__other', label: 'Others', icon: '🗂️', amount: merRest, color: '#9AA6BA' }] : merNamed
@@ -123,8 +133,13 @@ export function SpendBars({ debits, total, onOpenPlan }: { debits: Txn[]; total:
   const accent = sel?.kind === 'mer' ? MER_ACCENT : CAT_ACCENT
 
   let rows: Txn[] = []
-  let subCats: { code: string; amount: number }[] = []
-  if (catSel && catSel.key !== '__other') {
+  let subCats: { code: string; amount: number; label?: string }[] = []
+  if (fromBackend && catSel) {
+    const mine = catSel.key === '__other' ? 'other_remaining' : catSel.key
+    const inBar = debits.filter(t => t.top_category_key === mine)
+    if (mine !== 'other_remaining') subCats = (categories!.find(c => c.key === mine)?.granular ?? []).map(g => ({ code: g.code, amount: g.amount_aed, label: g.label }))
+    rows = inBar.filter(t => catFilter === 'all' || codeOf(t) === catFilter)
+  } else if (catSel && catSel.key !== '__other') {
     const inGroup = debits.filter(t => groupOfTxn(t).key === catSel.key)
     const cm = new Map<string, number>()
     inGroup.forEach(t => cm.set(codeOf(t), (cm.get(codeOf(t)) ?? 0) + debitOf(t)))
@@ -159,7 +174,7 @@ export function SpendBars({ debits, total, onOpenPlan }: { debits: Txn[]; total:
       <style>{`.sb-row { display: flex; gap: 16px; } @media (max-width: 720px) { .sb-row { flex-direction: column; } }`}</style>
       <div className="sb-row">
         {panel('cat', 'Top categories', `Where your money went · top ${catBars.filter(b => b.key !== '__other').length}${catBars.some(b => b.key === '__other') ? ' + others' : ''}`, catBars, catMax, CAT_ACCENT,
-          catBars.some(b => b.key === '__other') ? `Top categories shown cover ${Math.round(catCoverage * 100)}% of spend, the rest is in Others.` : 'All your categories are shown.')}
+          catBars.some(b => b.key === '__other') ? `Top categories shown cover ${Math.round(catCoverage * 100)}% of spend, the rest is in ${fromBackend ? 'Other Remaining' : 'Others'}.` : 'All your categories are shown.')}
         {panel('mer', 'Top merchants', `Where you shop most · top ${merNamed.length}${merBars.length > merNamed.length ? ' + others' : ''}`, merBars, merMax, MER_ACCENT,
           `Top merchants shown cover ${Math.round(merCoverage * 100)}% of your spend.`)}
       </div>
@@ -197,7 +212,7 @@ export function SpendBars({ debits, total, onOpenPlan }: { debits: Txn[]; total:
                     {[{ code: 'all', amount: active.amount }, ...subCats].map(c => (
                       <button key={c.code} type="button" onClick={() => setCatFilter(c.code)}
                         style={{ padding: '5px 11px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: `1.5px solid ${catFilter === c.code ? accent : '#D6E0F5'}`, background: catFilter === c.code ? `${accent}14` : 'white', color: catFilter === c.code ? accent : '#5A6A85' }}>
-                        {c.code === 'all' ? 'All' : c.code === 'unknown' ? 'Unmapped' : prettify(c.code)} <span style={{ opacity: 0.7 }}>{aed(c.amount)}</span>
+                        {c.code === 'all' ? 'All' : c.code === 'unknown' ? 'Unmapped' : (c as { label?: string }).label ?? prettify(c.code)} <span style={{ opacity: 0.7 }}>{aed(c.amount)}</span>
                       </button>
                     ))}
                   </div>

@@ -10,6 +10,7 @@ import type { RewardMode, StatementReport, StatementReportTxn, Wallet } from '@/
 import { useFocusComparison } from './focus-compare'
 import type { useStatementReport } from './statement-rewards'
 import { aed, aed2, fmtDay, merchantOf, parseDate, prettify, type Txn } from './statement-utils'
+import { isSameCard, worthSwitching } from './worth-switching'
 
 const RED = '#B3261E'
 const RED_BG = '#FDECEC'
@@ -98,7 +99,11 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
   const ready = compare.status === 'ready' && compare.current ? { best: compare.best, current: compare.current } : null
   const got = ready ? Math.round(ready.current.monthly_reward_aed) : 0
   const missed = ready ? Math.max(0, Math.round(ready.best.monthly_reward_aed - ready.current.monthly_reward_aed)) : 0
-  const bigMiss = missed >= 1
+  // one rule with the hero: the gain counts when it reaches max(AED 30, 10% of what the card earns on the whole statement)
+  const sameUnit0 = (rep.view === 'miles') === (mode === 'miles')
+  const statementReward = sameUnit0 ? rep.transactions.reduce((s, t) => s + (t.reward || 0), 0) : (ready?.current.monthly_reward_aed ?? 0)
+  const sameCard = isSameCard(ready?.best, cardId)
+  const bigMiss = !!ready && !sameCard && worthSwitching(missed, statementReward, miles ? 'miles' : 'cashback')
   // rounded after multiplying, not before
   const yearly = ready ? Math.round(Math.abs((ready.best.monthly_reward_aed - ready.current.monthly_reward_aed) * 12)) : 0
   const times = got > 0 ? Math.round((got + missed) / got) : 0
@@ -125,10 +130,10 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
 
       {/* 1. what is missed (70%), and the potential (30%) */}
       <div className={bigMiss ? 'sl-top' : undefined}>
-        <div style={{ position: 'relative', overflow: 'hidden', background: 'linear-gradient(135deg, #FDECEC 0%, #FFF4E5 100%)', border: '1px solid #F6C9C4', borderRadius: 14, padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ position: 'relative', overflow: 'hidden', background: bigMiss ? 'linear-gradient(135deg, #FDECEC 0%, #FFF4E5 100%)' : '#F4F7FC', border: bigMiss ? '1px solid #F6C9C4' : '1px solid #E3EAF8', borderRadius: 14, padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-            <span style={{ display: 'inline-block', background: RED, color: 'white', borderRadius: 999, padding: '3px 10px', fontSize: 11, fontWeight: 800, letterSpacing: '0.04em' }}>OH NO!</span>
-            <div style={{ fontSize: 13, fontWeight: 700, color: RED, marginTop: 8 }}>{aed(data.spend)} of your spend {data.reward > 0 ? 'barely earned anything' : 'earned nothing'}</div>
+            <span style={{ display: 'inline-block', background: bigMiss ? RED : '#5A6A85', color: 'white', borderRadius: 999, padding: '3px 10px', fontSize: 11, fontWeight: 800, letterSpacing: '0.04em' }}>{bigMiss ? 'OH NO!' : 'SMALL GAP'}</span>
+            <div style={{ fontSize: 13, fontWeight: 700, color: bigMiss ? RED : '#0D1828', marginTop: 8 }}>{aed(data.spend)} of your spend {data.reward > 0 ? 'barely earned anything' : 'earned nothing'}</div>
             {bigMiss ? (
               <>
                 <div style={{ fontSize: 'clamp(34px, 6vw, 46px)', fontWeight: 900, color: RED, letterSpacing: '-1px', lineHeight: 1.1, marginTop: 2 }}>{amt(missed)}</div>
@@ -139,6 +144,8 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
               <div style={{ fontSize: 12, color: '#5A6A85', marginTop: 4, lineHeight: 1.5 }}>
                 {compare.status === 'loading' ? 'Checking other cards for these purchases…'
                   : compare.status === 'need_salary' ? 'Enter your monthly salary below to see what other cards would pay.'
+                  : ready && sameCard ? 'Your card is already the best one we found for these purchases.'
+                  : ready && missed > 0 ? `Another card would pay about ${amt(missed)} more a month on these, which is not much to chase.`
                   : ready ? 'We found no card that pays more for these purchases.'
                   : `Your ${rep.card_name} rewards these at a reduced rate, or not at all.`}
               </div>
@@ -202,10 +209,10 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
             {ready && ready.best.total_fee_aed > 0 ? `, before card fees of AED ${Math.round(ready.best.total_fee_aed).toLocaleString('en-AE')} a year` : ''}.
           </span>
         )}
-        <button type="button" onClick={findCards} disabled={!onFindCards || finding}
+        {!sameCard && <button type="button" onClick={findCards} disabled={!onFindCards || finding}
           style={{ marginLeft: 'auto', background: 'white', color: '#0E3785', border: '1.5px solid #0E3785', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: finding ? 'default' : 'pointer', whiteSpace: 'nowrap' }}>
           {finding ? 'Finding cards…' : 'Find me a better card for these ›'}
-        </button>
+        </button>}
       </div>
     </section>
   )

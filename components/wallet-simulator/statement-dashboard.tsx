@@ -12,6 +12,7 @@ import { HabitsSection } from './statement-habits'
 import { SpendBars } from './statement-bars'
 import { StatementSummary } from './statement-summary'
 import { RecurringSection } from './statement-recurring'
+import { StatementBasics } from './statement-basics'
 import { LowEarnSection, type FocusSpend } from './statement-low-earn'
 import type { RewardMode } from '@/lib/wallet-simulator/api'
 import type { useStatementReport } from './statement-rewards'
@@ -141,7 +142,7 @@ export function StatementDashboard({ review, fxFeePct, cardKnown, rewards, onPic
   }, [summary, txns, header, review.transaction_count])
 
   const { total, spendTxns, debits, debitsTotal, groupList, byCatTxns, merchants, series, dow, spanDays, start, end, biggest, credits, fees, instalments, nDebits } = data
-  if (total <= 0) return <div style={{ fontSize: 14, color: '#5A6A85', marginBottom: 24 }}>No categorised spend found in this statement.</div>
+  if (total <= 0) return <StatementBasics header={header} />   // no purchases to analyse: the header's own facts
 
   const peakDay = series.reduce((m, d) => Math.max(m, d.amount), 0)
   const dowNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -173,7 +174,7 @@ export function StatementDashboard({ review, fxFeePct, cardKnown, rewards, onPic
       <HabitsSection txns={spendTxns} header={header} start={start} end={end} />
 
       {/* 3. top categories + top merchants (equal bar counts, one shared detail panel) */}
-      <SpendBars debits={debits} total={debitsTotal} onOpenPlan={openPlanByRef} />
+      <SpendBars debits={debits} total={debitsTotal} onOpenPlan={openPlanByRef} categories={review.top_categories} />
 
       {/* 3b. spend in foreign currencies, with the FX fee it probably carried */}
       <ForeignSection debits={debits} fxFeePct={fxFeePct} cardKnown={!!cardKnown} />
