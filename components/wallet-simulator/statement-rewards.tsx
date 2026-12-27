@@ -74,8 +74,8 @@ function GroupRows({ report, rows, byId }: { report: StatementReport; rows: Stat
               <tr key={t.transaction_id} style={{ borderBottom: '1px solid #EEF3FF' }}>
                 <td style={{ ...td, color: '#5A6A85', whiteSpace: 'nowrap' }}>{d ? fmtDay(d) : '—'}</td>
                 <td style={{ ...td, minWidth: 180 }}>
-                  <div style={{ fontWeight: 600 }}>{raw ? merchantOf(raw) : prettify(t.category)}</div>
-                  <div style={{ fontSize: 11, color: '#5A6A85' }}>{prettify(t.category)}{t.condition ? ` · ${t.condition}` : ''}{t.cap_reached ? ' · a cap was reached' : ''}</div>
+                  <div style={{ fontWeight: 600 }}>{raw ? merchantOf(raw) : t.category_label ?? prettify(t.category)}</div>
+                  <div style={{ fontSize: 11, color: '#5A6A85' }}>{t.category_label ?? prettify(t.category)}{t.condition ? ` · ${t.condition}` : ''}{t.cap_reached ? ' · a cap was reached' : ''}</div>
                 </td>
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{aed2(t.amount_aed)}</td>
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{rateText(report, t.rate)}</td>
@@ -158,7 +158,7 @@ export function RewardIntelligence({ state, transactions, cardKnown, onPickCard 
                 {on && (
                   <div style={{ padding: '0 14px 12px' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                      {g.categories.map(c => <span key={c.code} style={{ background: '#EEF3FF', borderRadius: 20, padding: '4px 10px', fontSize: 12, color: '#0E3785' }}>{prettify(c.code)} · {aed(c.spend_aed)} · {amount(report, c.reward, c.points)}</span>)}
+                      {g.categories.map(c => <span key={c.code} style={{ background: '#EEF3FF', borderRadius: 20, padding: '4px 10px', fontSize: 12, color: '#0E3785' }}>{c.label ?? prettify(c.code)} · {aed(c.spend_aed)} · {amount(report, c.reward, c.points)}</span>)}
                     </div>
                     <GroupRows report={report} byId={byId} rows={report.transactions.filter(t => t.group === g.key).sort((a, b) => b.amount_aed - a.amount_aed)} />
                   </div>
@@ -190,7 +190,7 @@ export function RewardIntelligence({ state, transactions, cardKnown, onPickCard 
       {report.reduced && (
         <section style={{ ...box, borderColor: '#FFD0C8', background: '#FFF8F6' }} aria-label="Reduced rate spend">
           <h3 style={{ ...h3, fontSize: 15, color: '#C0392B' }}>Reduced rate spend</h3>
-          <div style={muted}>{aed(report.reduced.spend_aed)} across {report.reduced.count} purchase{report.reduced.count === 1 ? '' : 's'} earned less than your card&apos;s standard rate: {report.reduced.categories.map(prettify).join(', ')}.</div>
+          <div style={muted}>{aed(report.reduced.spend_aed)} across {report.reduced.count} purchase{report.reduced.count === 1 ? '' : 's'} earned less than your card&apos;s standard rate: {(report.reduced.category_labels ?? report.reduced.categories.map(prettify)).join(', ')}.</div>
         </section>
       )}
     </div>

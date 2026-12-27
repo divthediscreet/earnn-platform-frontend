@@ -402,14 +402,14 @@ export function loadSession(): SimulatorSession | null {
 export type RewardGroupKey = 'accelerated' | 'base' | 'penalized'
 export type StatementReportGroup = {
   key: RewardGroupKey; count: number; spend_aed: number; share_of_shown: number; reward: number; points: number | null; effective_rate: number
-  categories: { code: string; count: number; spend_aed: number; reward: number; points: number | null }[]
+  categories: { code: string; label?: string; count: number; spend_aed: number; reward: number; points: number | null }[]
 }
 export type StatementReportCap = {
   kind: 'category' | 'card'; label: string; limit: number; used: number; used_pct: number; reached: boolean
   limit_points: number | null; used_points: number | null
 }
 export type StatementReportTxn = {
-  transaction_id: string; category: string; amount_aed: number; group: RewardGroupKey | null; excluded: boolean; rate: number; reduced: boolean
+  transaction_id: string; category: string; category_label?: string; amount_aed: number; group: RewardGroupKey | null; excluded: boolean; rate: number; reduced: boolean
   rule: string | null; condition: string | null; merchant_list: string | null; cap_reached: boolean
   reward_before_caps: number; reward: number; points: number | null
 }
@@ -423,7 +423,7 @@ export type StatementReport = {
   reward_limited_by_caps: number; reward_limited_by_caps_points: number | null
   card_cap_shared_proportionally: boolean
   groups: StatementReportGroup[]
-  reduced: { count: number; spend_aed: number; categories: string[] } | null
+  reduced: { count: number; spend_aed: number; categories: string[]; category_labels?: string[] } | null
   caps: StatementReportCap[]
   transactions: StatementReportTxn[]
 }

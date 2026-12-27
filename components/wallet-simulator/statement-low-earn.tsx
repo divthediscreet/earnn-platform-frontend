@@ -18,7 +18,7 @@ const GREEN = '#1D9E75'
 const box: React.CSSProperties = { background: 'white', border: '1px solid #D6E0F5', borderRadius: 16, padding: 'clamp(14px, 3vw, 22px)', marginBottom: 16 }
 
 type Row = StatementReportTxn & { raw?: Txn }
-type Group = { code: string; rows: Row[]; spend: number; reward: number; noReward: boolean; rate: number }
+type Group = { label: string; rows: Row[]; spend: number; reward: number; noReward: boolean; rate: number }
 
 const isLow = (t: StatementReportTxn) => t.excluded || t.group === 'penalized'
 const pct = (r: number) => `${parseFloat((r * 100).toFixed(2))}%`
@@ -47,10 +47,12 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
     const low: Row[] = rep.transactions.filter(isLow).map(t => ({ ...t, raw: byId.get(String(t.transaction_id)) }))
     const groups = new Map<string, Group>()
     for (const r of low) {
-      const g = groups.get(r.category) ?? { code: r.category, rows: [], spend: 0, reward: 0, noReward: true, rate: 0 }
+      // one box per display label from the categories table, so categories that share a label are added together
+      const label = r.category_label ?? prettify(r.category)
+      const g = groups.get(label) ?? { label, rows: [], spend: 0, reward: 0, noReward: true, rate: 0 }
       g.rows.push(r); g.spend += r.amount_aed; g.reward += r.reward
       if (!r.excluded && r.rate > 0) g.noReward = false
-      groups.set(r.category, g)
+      groups.set(label, g)
     }
     const list = [...groups.values()].map(g => ({ ...g, rate: g.spend > 0 ? g.reward / g.spend : 0, rows: g.rows.sort((a, b) => b.amount_aed - a.amount_aed) }))
       .sort((a, b) => b.spend - a.spend)
@@ -108,12 +110,12 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
   const yearly = ready ? Math.round(Math.abs((ready.best.monthly_reward_aed - ready.current.monthly_reward_aed) * 12)) : 0
   const times = got > 0 ? Math.round((got + missed) / got) : 0
   const sameUnit = (rep.view === 'miles') === miles // the per-purchase figures come from the report, in its own unit
-  const codeOf = (g: Group) => g.rows[0]?.raw?.earnn_category_granular_code || g.code
-  const onLine = (w: Wallet, code: string) => w.allocation.reduce((s, l) => s + (l.line_id === code ? l.monthly_reward_aed : 0), 0)
-  const gainOf = (g: Group) => ready ? Math.round(onLine(ready.best, codeOf(g)) - onLine(ready.current, codeOf(g))) : 0
+  const codesOf = (g: Group) => new Set(g.rows.map(r => r.raw?.earnn_category_granular_code || r.category))
+  const onLines = (w: Wallet, codes: Set<string>) => w.allocation.reduce((s, l) => s + (codes.has(l.line_id) ? l.monthly_reward_aed : 0), 0)
+  const gainOf = (g: Group) => ready ? Math.round(onLines(ready.best, codesOf(g)) - onLines(ready.current, codesOf(g))) : 0
 
-  const shown = data.list.find(g => g.code === open) ?? null
-  const findCards = () => onFindCards?.({ spend_summary: data.summary, amount_aed: data.spend, categories: data.list.map(g => prettify(g.code)) })
+  const shown = data.list.find(g => g.label === open) ?? null
+  const findCards = () => onFindCards?.({ spend_summary: data.summary, amount_aed: data.spend, categories: data.list.map(g => g.label) })
 
   return (
     <section style={box} aria-label="Purchases that earned little">
@@ -166,11 +168,11 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
       <div style={{ fontSize: 12, color: '#5A6A85', margin: '12px 0 8px' }}>Where it happened. Tap a box to see the purchases.</div>
       <div className="sl-grid">
         {data.list.map(g => {
-          const active = open === g.code
+          const active = open === g.label
           return (
-            <button key={g.code} type="button" onClick={() => setOpen(active ? null : g.code)} aria-expanded={active}
+            <button key={g.label} type="button" onClick={() => setOpen(active ? null : g.label)} aria-expanded={active}
               style={{ border: `1.5px solid ${active ? '#0E3785' : '#D6E0F5'}`, background: active ? '#EEF3FF' : 'white', borderRadius: 10, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={prettify(g.code)}>{prettify(g.code)}</span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={g.label}>{g.label}</span>
               <span style={{ fontSize: 15, fontWeight: 800, color: '#0D1828' }}>{aed(g.spend)}</span>
               <span style={{ alignSelf: 'flex-start', fontSize: 10, fontWeight: 700, borderRadius: 20, padding: '2px 8px', background: RED_BG, color: RED }}>
                 {gainOf(g) >= 1 ? `missed ${amt(gainOf(g))}` : g.noReward ? 'earns nothing' : sameUnit ? `got ${units(rep, g.reward)}` : 'earns little'}
@@ -184,7 +186,7 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
       {shown && (
         <div style={{ marginTop: 10, border: '1px solid #D6E0F5', borderRadius: 12, padding: '10px 14px', background: '#FBFCFF' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-            <span style={{ fontSize: 14, fontWeight: 800, color: '#0D1828' }}>{prettify(shown.code)} <span style={{ color: '#9DAEC8' }}>({shown.rows.length})</span></span>
+            <span style={{ fontSize: 14, fontWeight: 800, color: '#0D1828' }}>{shown.label} <span style={{ color: '#9DAEC8' }}>({shown.rows.length})</span></span>
             <span style={{ fontSize: 12, color: RED, fontWeight: 700 }}>{shown.noReward ? 'Earns nothing on this card' : sameUnit ? `Earns only ${rateText(rep, shown.rate)} on this card` : 'Earns little on this card'}</span>
           </div>
           {shown.rows.map(r => {
@@ -192,7 +194,7 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
             return (
               <div key={r.transaction_id} style={{ display: 'grid', gridTemplateColumns: '48px minmax(0, 1fr) auto auto', gap: 10, alignItems: 'baseline', padding: '5px 0', borderTop: '1px solid #EEF3FF', fontSize: 12 }}>
                 <span style={{ color: '#9DAEC8' }}>{d ? fmtDay(d) : ''}</span>
-                <span style={{ color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.raw ? merchantOf(r.raw) : prettify(r.category)}</span>
+                <span style={{ color: '#0D1828', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.raw ? merchantOf(r.raw) : r.category_label ?? prettify(r.category)}</span>
                 <b style={{ color: '#0D1828', textAlign: 'right' }}>AED {aed2(r.amount_aed)}</b>
                 <span style={{ color: '#5A6A85', textAlign: 'right' }}>{sameUnit ? `got ${units(rep, r.reward)}` : ''}</span>
               </div>
