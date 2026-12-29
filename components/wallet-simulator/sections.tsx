@@ -516,7 +516,13 @@ export function Playbook({ onOpen, wallet, groups, card }: {
 }) {
   const { rw } = useRewardMode()
   // top categories by reward (up to 5), only those that actually earn — amounts from the backend allocation
-  const chips = buildPlaybook(wallet, groups).filter(r => r.monthlyReward > 0.005).slice(0, 5)
+  // one chip per category, however many merchant rows it has
+  const byGroup = new Map<string, PlaybookRow>()
+  for (const r of buildPlaybook(wallet, groups)) {
+    const seen = byGroup.get(r.group)
+    byGroup.set(r.group, seen ? { ...seen, monthlyReward: seen.monthlyReward + r.monthlyReward } : r)
+  }
+  const chips = [...byGroup.values()].filter(r => r.monthlyReward > 0.005).sort((a, b) => b.monthlyReward - a.monthlyReward).slice(0, 5)
   return (
     <section id="playbook" className="scroll-mt-20 overflow-hidden bg-gradient-to-b from-[#0A2A66] to-[#061A42] text-ws-ink-fg">
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 sm:px-8 sm:py-16 xl:grid-cols-[1.05fr_1fr]">
@@ -719,9 +725,9 @@ function TotalBox({ children, className = '' }: { children: React.ReactNode; cla
 function PlaybookSnapshot({ rows: playbookRows, card, onDetails, topCategories }: { rows: PlaybookRow[]; card: CardLookup; onDetails: CardDetails; topCategories?: number }) {
   const { rw } = useRewardMode()
   const [showAll, setShowAll] = useState(false)
-  // categories that switch cards come first (they need the most attention); "Everything else" closes the list unless it
-  // is one of those. Within each part the order stays most rewarding first (Array.sort is stable).
-  const place = (r: PlaybookRow) => r.entries.length > 1 ? 0 : r.group === 'miscellaneous' ? 2 : 1
+  // categories that switch cards come first (they need the most attention); "Everything else" always closes the list.
+  // Within each part the order stays most rewarding first (Array.sort is stable).
+  const place = (r: PlaybookRow) => r.group === 'miscellaneous' ? 2 : r.entries.length > 1 ? 0 : 1
   const limited = !!topCategories && !showAll && playbookRows.length > topCategories
   // the highest monthly spend first when only a few categories are shown; the total below always covers every category
   const shown = limited ? [...playbookRows].sort((a, b) => b.monthlySpend - a.monthlySpend).slice(0, topCategories) : playbookRows
@@ -759,12 +765,13 @@ function PlaybookSnapshot({ rows: playbookRows, card, onDetails, topCategories }
         {rows.map((row, idx) => {
           const split = row.entries.length > 1
           return (
-            <section key={row.group} className={`px-4 py-4 sm:px-5 ${idx > 0 ? 'border-t border-ws-border' : ''} ${split ? 'bg-[#FFFBEF]' : ''}`}>
+            <section key={row.key} className={`px-4 py-4 sm:px-5 ${idx > 0 ? 'border-t border-ws-border' : ''} ${split ? 'bg-[#FFFBEF]' : ''}`}>
               <div className={`grid gap-x-4 gap-y-3 md:items-start ${split ? 'md:grid-cols-[1fr_auto]' : 'md:grid-cols-[220px_1fr_110px]'}`}>
                 <div className="flex items-center gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ws-secondary text-[19px]">{groupIcon(row.group)}</span>
                   <div className="min-w-0">
                     <p className="font-display text-[15px] leading-tight font-semibold text-ws-fg">{groupShort(row.group)}</p>
+                    {row.merchant && <p className="text-[12px] leading-snug font-semibold text-ws-primary">{row.merchant}</p>}
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className="text-[12px] whitespace-nowrap text-ws-muted tabular-nums">{aed(row.monthlySpend)} / month</p>
                       {split && <span className="rounded-full bg-[#FFE27A] px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap text-[#0D1828]">Uses {row.entries.length} cards</span>}
@@ -855,11 +862,12 @@ export function PlaybookByCard({ wallet, rows, card, onDetails, embedded = false
     <div className={embedded ? 'space-y-14' : 'mt-3 overflow-hidden rounded-2xl border border-ws-border bg-ws-card shadow-ws-lift'}>
       {cards.map((pc, idx) => {
         const info = card(pc.card_id)
-        // this card's lines: whole categories first, shared ones (switch cases) after, each most rewarding first
+        // this card's lines: shared ones (switch cases) first, then whole categories, each most rewarding first; "Everything else" last
         const lines = rows.flatMap(row => {
           const at = row.entries.findIndex(e => e.cardId === pc.card_id)
           return at < 0 ? [] : [{ row, e: row.entries[at], at, split: row.entries.length > 1 }]
-        }).sort((a, b) => Number(b.split) - Number(a.split) || b.e.monthlyReward - a.e.monthlyReward)
+        }).sort((a, b) => Number(a.row.group === 'miscellaneous') - Number(b.row.group === 'miscellaneous')
+          || Number(b.split) - Number(a.split) || b.e.monthlyReward - a.e.monthlyReward)
         return (
           <section key={pc.card_id} className={embedded
             ? 'relative rounded-2xl border border-ws-border bg-white px-4 py-5 shadow-ws-lift sm:px-5'
@@ -899,11 +907,12 @@ export function PlaybookByCard({ wallet, rows, card, onDetails, embedded = false
                   const last = at === row.entries.length - 1
                   const lead = at === 0 ? 'First' : last ? 'Remaining' : 'Next'
                   return (
-                    <div key={row.group} className={`grid items-start gap-x-3 gap-y-1 px-3 py-3 sm:grid-cols-[170px_1fr_auto] ${split ? 'bg-[#FFFBEF]' : ''}`}>
+                    <div key={row.key} className={`grid items-start gap-x-3 gap-y-1 px-3 py-3 sm:grid-cols-[170px_1fr_auto] ${split ? 'bg-[#FFFBEF]' : ''}`}>
                       <div className="flex items-center gap-2.5">
                         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-ws-secondary text-[17px]">{groupIcon(row.group)}</span>
                         <div className="min-w-0">
                           <p className="text-[14px] leading-tight font-semibold text-ws-fg">{groupShort(row.group)}</p>
+                          {row.merchant && <p className="text-[12px] leading-snug font-semibold text-ws-primary">{row.merchant}</p>}
                           <p className="text-[12px] text-ws-muted tabular-nums">{aed(row.monthlySpend)} / month</p>
                         </div>
                       </div>

@@ -46,6 +46,7 @@ export type CardInWallet = {
 
 export type AllocationLine = {
   line_id: string
+  merchant?: string | null   // statement runs: who this spend was with, when a card's reward depends on it
   label: string
   group: string | null
   card_id: string
@@ -147,7 +148,8 @@ export type EvaluateResponse = {
 export type RewardMode = 'cashback' | 'miles'
 
 /** One `/api/statements/upload` spend_summary row (a statement's spend grouped by granular category). */
-export type StatementSpendRow = { earnn_category_granular_code: string | null; total_spend_aed: number }
+// `merchant` ("" = unknown) is set on rows split by merchant, so cards' merchant-only rewards can be applied.
+export type StatementSpendRow = { earnn_category_granular_code: string | null; total_spend_aed: number; merchant?: string }
 
 /** Exactly one of `form_spend` (manual form) or `spend_summary` (parsed statement) is set. */
 export type SimulatorRequest = {

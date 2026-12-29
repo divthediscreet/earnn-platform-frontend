@@ -20,7 +20,9 @@ export type PlaybookEntry = {
 }
 
 export type PlaybookRow = {
+  key: string           // unique per row: a category can have one row per merchant
   group: string
+  merchant: string | null // whose spend this row is, when a category's merchants go to different cards
   monthlySpend: number
   monthlyReward: number
   /**
@@ -49,13 +51,22 @@ function thresholdNote(wallet: Wallet, cardId: string, group: string, rate: numb
   return { minSpend: card.band_min_spend_aed, unlockRate: best.rate, unlockGroup: groupOf(best) }
 }
 
+/** A category's allocation lines, as one block, or one block per merchant when the merchants are on different cards or
+ *  earn at different rates (statement runs): one row must never show one merchant's bonus against another's spend. */
+function blocks(lines: AllocationLine[]): { merchant: string | null; lines: AllocationLine[] }[] {
+  const byMerchant = new Map<string, AllocationLine[]>()
+  for (const a of lines) byMerchant.set(a.merchant ?? '', [...(byMerchant.get(a.merchant ?? '') ?? []), a])
+  const earning = new Set([...byMerchant.values()].map(ls => ls.map(l => `${l.card_id}@${l.rate.toFixed(3)}`).sort().join()))
+  if (byMerchant.size < 2 || earning.size < 2) return [{ merchant: null, lines }]
+  return [...byMerchant].map(([merchant, ls]) => ({ merchant: merchant || 'Other merchants', lines: ls }))
+}
+
 export function buildPlaybook(wallet: Wallet | null, groups: SpendGroup[]): PlaybookRow[] {
   if (!wallet || wallet.cards.length === 0) return []
   const rows: PlaybookRow[] = []
-  for (const g of groups) {
+  for (const g of groups) for (const block of blocks(wallet.allocation.filter(a => groupOf(a) === g.group))) {
     const perCard = new Map<string, AllocationLine[]>()
-    for (const a of wallet.allocation) {
-      if (groupOf(a) !== g.group) continue
+    for (const a of block.lines) {
       perCard.set(a.card_id, [...(perCard.get(a.card_id) ?? []), a])
     }
     if (perCard.size === 0) continue
@@ -75,8 +86,10 @@ export function buildPlaybook(wallet: Wallet | null, groups: SpendGroup[]): Play
       || y.amount - x.amount || x.cardId.localeCompare(y.cardId))
     const kind: PlaybookRow['kind'] = entries.length === 1 ? 'single' : 'sequence'
     rows.push({
+      key: `${g.group}|${block.merchant ?? ''}`,
       group: g.group,
-      monthlySpend: g.monthly_spend_aed,
+      merchant: block.merchant,
+      monthlySpend: block.merchant === null ? g.monthly_spend_aed : block.lines.reduce((s, l) => s + l.amount_aed, 0),
       monthlyReward: entries.reduce((s, e) => s + e.monthlyReward, 0),
       kind,
       entries,

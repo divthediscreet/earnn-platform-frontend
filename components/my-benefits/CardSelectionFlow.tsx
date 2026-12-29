@@ -13,6 +13,8 @@ import type { BankCard, BankOption } from '@/lib/trip-planner/api'
 type Props = {
   /** Cards already chosen; they are ticked when editing. */
   current: CatalogueCard[]
+  /** Cards to tick when the caller only knows their ids. */
+  currentIds?: string[]
   onConfirm: (cards: CatalogueCard[]) => void
   onCancel: () => void
   /** Skip choosing cards and go straight to the best cards in the category. */
@@ -42,7 +44,7 @@ const picksFromCards = (cards: CatalogueCard[]): Record<string, string> => {
   return picks
 }
 
-export default function CardSelectionFlow({ current, onConfirm, onCancel, onSkip, subtitle, confirmLabel, maxCards, title, initialBank }: Props) {
+export default function CardSelectionFlow({ current, currentIds, onConfirm, onCancel, onSkip, subtitle, confirmLabel, maxCards, title, initialBank }: Props) {
   const [catalogue, setCatalogue] = useState<CatalogueCard[]>([])
   const [error, setError] = useState('')
 
@@ -79,7 +81,7 @@ export default function CardSelectionFlow({ current, onConfirm, onCancel, onSkip
     key="ready"
     banks={banks}
     cardsByBank={cardsByBank}
-    picks={picksFromCards(current)}
+    picks={picksFromCards(currentIds ? catalogue.filter(card => currentIds.includes(card.earnn_card_id)) : current)}
     title={title ?? "Which cards do you have?"}
     maxCards={maxCards}
     initialBank={initialBank}

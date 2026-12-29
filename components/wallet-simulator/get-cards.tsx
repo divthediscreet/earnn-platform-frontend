@@ -53,9 +53,9 @@ export function GetCardsDialog({ wallet, groups, cardScores, card, onDetails, on
       const { downloadEarnnReport } = await import('@/lib/earnn-report')
       const category_routing: Record<string, { card_id: string; card_name: string; rate: number; annual_aed: number; monthly_spend_chunk: number }[]> = {}
       for (const row of buildPlaybook(wallet, groups)) {
-        category_routing[row.group] = row.entries.map(e => ({
+        category_routing[row.group] = (category_routing[row.group] ?? []).concat(row.entries.map(e => ({
           card_id: e.cardId, card_name: card(e.cardId).name, rate: e.rate, annual_aed: e.monthlyReward * 12, monthly_spend_chunk: e.amount,
-        }))
+        })))
       }
       await downloadEarnnReport({
         cards: wallet.per_card.map(pc => ({

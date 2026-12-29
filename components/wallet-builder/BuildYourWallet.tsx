@@ -266,9 +266,16 @@ export function BuildYourWallet({ scoredCards, walletData, wallet, setWallet, on
     return () => clearTimeout(t)
   }, [wallet.join(',')])
 
+  // a new card picked while the wallet is full: ask which card it replaces, instead of making the user remove one first
+  const [swapIn, setSwapIn] = useState<string | null>(null)
   const toggle = (id: string) => {
     if (wallet.includes(id)) setWallet(wallet.filter(x => x !== id))
     else if (wallet.length < maxCards) setWallet([...wallet, id])
+    else setSwapIn(id)
+  }
+  const swapOut = (old: string) => {
+    if (swapIn) setWallet(wallet.map(x => (x === old ? swapIn : x)))
+    setSwapIn(null)
   }
 
   return (
@@ -394,10 +401,10 @@ export function BuildYourWallet({ scoredCards, walletData, wallet, setWallet, on
                   </div>
                   {/* + button — right, vertically centered */}
                   <div className="absolute right-2 top-[60%] -translate-y-1/2 group z-10 hover:z-[200]">
-                    <button onClick={() => toggle(c.earnn_card_id)} disabled={limit}
+                    <button onClick={() => toggle(c.earnn_card_id)}
                       className={`grid h-6 w-6 place-items-center rounded-full transition text-xs font-bold ${
                         inW ? 'bg-emerald text-white hover:opacity-90'
-                          : limit ? 'cursor-default bg-muted text-muted-foreground'
+                          : limit ? 'bg-muted text-muted-foreground hover:bg-muted/70'
                           : 'bg-[#0A2560] text-white hover:opacity-90'
                       }`}>
                       {inW ? '✓' : '+'}
@@ -405,7 +412,7 @@ export function BuildYourWallet({ scoredCards, walletData, wallet, setWallet, on
                     {limit && (
                       <div className="pointer-events-none absolute bottom-full right-0 mb-2 hidden group-hover:block z-[300]">
                         <div className="rounded-xl bg-[#0D1828] px-3 py-2 text-[11px] text-white shadow-lg w-44 leading-snug">
-                          <span className="font-semibold">Wallet maxed out.</span> Remove an existing card to add a new one.
+                          <span className="font-semibold">Wallet is full.</span> Click to swap this card in.
                         </div>
                       </div>
                     )}
@@ -730,17 +737,17 @@ export function BuildYourWallet({ scoredCards, walletData, wallet, setWallet, on
                         </div>
                       </div>
                       <div className="relative flex-shrink-0 group/add">
-                      <button onClick={() => { if (!inW && !full) { toggle(c.earnn_card_id); setShowAllCards(false) } else if (inW) toggle(c.earnn_card_id) }}
+                      <button onClick={() => { toggle(c.earnn_card_id); if (!inW) setShowAllCards(false) }}
                         className={`grid h-8 w-8 place-items-center rounded-full transition text-sm font-bold ${
                           inW ? 'bg-emerald text-white hover:opacity-90'
-                            : full ? 'cursor-pointer bg-muted text-muted-foreground'
+                            : full ? 'bg-muted text-muted-foreground hover:bg-muted/70'
                             : 'bg-primary text-primary-foreground hover:opacity-90'
                         }`}>
                         {inW ? '✓' : '+'}
                       </button>
                       {full && (
                         <div className="pointer-events-none absolute bottom-full right-0 mb-2 w-48 rounded-xl border border-border bg-card px-3 py-2 text-[11px] text-foreground shadow-lg opacity-0 group-hover/add:opacity-100 transition-opacity z-50">
-                          Wallet Max out. Remove an existing card to add new card.
+                          Wallet is full. Click to swap this card in.
                         </div>
                       )}
                       </div>
@@ -748,6 +755,33 @@ export function BuildYourWallet({ scoredCards, walletData, wallet, setWallet, on
                   )
                 })}
             </ul>
+          </div>
+        </div>,
+        document.body
+      )}
+      {swapIn && createPortal(
+        <div className="fixed inset-0 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm" style={{ zIndex: 1210 }}
+          onClick={e => { e.stopPropagation(); setSwapIn(null) }}>
+          <div role="dialog" aria-modal="true" aria-label="Choose the card to replace" onClick={e => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-card p-5 shadow-elevated">
+            <p className="font-display text-lg font-bold text-foreground">Which card should this replace?</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Your wallet holds {maxCards} cards. Adding {scoredCards.find(c => c.earnn_card_id === swapIn)?.card_name}.
+            </p>
+            <ul className="mt-4 space-y-2">
+              {inWallet.map(c => (
+                <li key={c.earnn_card_id}>
+                  <button type="button" onClick={() => swapOut(c.earnn_card_id)}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-border/60 p-3 text-left transition hover:border-primary">
+                    <CardImg id={c.earnn_card_id} size="sm" />
+                    <span className="min-w-0 flex-1 text-sm leading-snug font-semibold text-primary">{c.card_name}</span>
+                    <span className="text-xs font-semibold text-muted-foreground">Replace</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={() => setSwapIn(null)}
+              className="mt-4 w-full rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">Cancel</button>
           </div>
         </div>,
         document.body

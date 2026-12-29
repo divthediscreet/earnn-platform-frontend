@@ -300,7 +300,9 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   // no card detected: the user identifies it before any analysis is shown
   const [skippedCard, setSkippedCard] = useState(false)
   const chooseCard = (cardId: string) => {
-    setCardInfo(null); setCurrentCardId(cardId); setChosenMode(null); setPickerOpen(false)
+    setPickerOpen(false)
+    if (cardId === currentCardId) return          // kept the ticked card: nothing to reload
+    setCardInfo(null); setCurrentCardId(cardId); setChosenMode(null)
     saveStatementReview({ ...review, earnn_card_id: cardId })   // so coming back to this page does not ask again
   }
 
@@ -346,8 +348,9 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
   const salaryNum = parseFloat(salary) || 0
 
   // the hero quotes this run: the same spend, salary and view its button sends
-  const wholeSpend = useMemo(() => ((review.spend_summary || []) as SummaryRow[]).map(r => ({
-    earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
+  // by merchant when the server sent it (an upload saved before that only has the category totals)
+  const wholeSpend = useMemo(() => ((review.merchant_spend || review.spend_summary || []) as StatementSpendRow[]).map(r => ({
+    earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0, merchant: r.merchant,
   })), [review])
   const wholeCompare = useFocusComparison(wholeSpend, salaryNum, supported ? rewardMode : null, currentCardId && cardIn(rewardMode) ? currentCardId : null)
 
@@ -358,9 +361,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
     setReviewError('')
     const mode: RewardMode = focus ? focusMode : rewardMode // "Find me a better card for these" covers only those purchases
     onSubmit({
-      spend_summary: focus ? focus.spend_summary : (review.spend_summary as SummaryRow[]).map(r => ({
-        earnn_category_granular_code: r.earnn_category_granular_code, total_spend_aed: Number(r.total_spend_aed) || 0,
-      })),
+      spend_summary: focus ? focus.spend_summary : wholeSpend,
       salary_aed: salaryValue,
       currentCardId: cardIn(mode) || !supported ? currentCardId : null, // a card the view does not cover is left out
       rewardMode: mode,
@@ -382,7 +383,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
           </div>
         </div>
         {pickerOpen && (
-          <CardSelectionFlow current={[]} maxCards={1} initialBank={review.bank_code || undefined} title="Select your card"
+          <CardSelectionFlow current={[]} currentIds={currentCardId ? [currentCardId] : []} maxCards={1} initialBank={review.bank_code || undefined} title="Select your card"
             subtitle="Choose a bank, then pick the card this statement belongs to." confirmLabel="Use this card"
             onCancel={() => setPickerOpen(false)} onConfirm={cards => chooseCard(cards[0].earnn_card_id)} />
         )}
@@ -436,6 +437,7 @@ export function StatementReview({ review, onSubmit, submitting, submitError, onB
       {pickerOpen && (
         <CardSelectionFlow
           current={[]}
+          currentIds={currentCardId ? [currentCardId] : []}
           maxCards={1}
           initialBank={review.bank_code || undefined}
           title="Select your card"

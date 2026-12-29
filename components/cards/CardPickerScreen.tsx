@@ -24,7 +24,7 @@ type Props = {
   /** Trip Planner only: tag cards as miles / no miles and require at least one miles card. */
   showMiles?: boolean
   error?: string
-  /** Most cards that can be ticked in total; the rest are greyed out once it is reached. */
+  /** Most cards that can be ticked in total; the rest are greyed out once it is reached. With 1, picking another card moves the tick. */
   maxCards?: number
   /** Optional way out for people who hold no card or want to see the best cards anyway. The label depends on whether anything is ticked. */
   skip?: { labelNone: string; labelSome: string; onSkip: () => void }
@@ -85,12 +85,14 @@ export default function CardPickerScreen({
   const anyMiles = chosenIds.some(id => milesIds.has(id))
   const cardNames = new Map(Object.values(cardsByBank).flat().map(card => [card.earnn_card_id, card.card_name]))
   const chosenNames = chosenIds.map(id => ({ id, name: cardNames.get(id) })).filter((card): card is { id: string, name: string } => !!card.name)
-  const full = maxCards !== undefined && chosenIds.length >= maxCards
+  const single = maxCards === 1
+  const full = !single && maxCards !== undefined && chosenIds.length >= maxCards
   const canConfirm = showMiles ? anyMiles : chosenIds.length > 0
 
   const choose = (code: string) => { setActiveBank(code); setQuery('') }
   const toggle = (code: string, id: string) => setSlots(current => {
     const list = current[code] ?? []
+    if (single) return list.includes(id) ? {} : { [code]: [id] }
     if (!list.includes(id) && maxCards !== undefined && Object.values(current).flat().length >= maxCards) return current
     return { ...current, [code]: list.includes(id) ? list.filter(item => item !== id) : [...list, id] }
   })

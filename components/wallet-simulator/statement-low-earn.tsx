@@ -30,7 +30,7 @@ function units(rep: StatementReport, n: number): string {
 const rateText = (rep: StatementReport, rate: number) => rep.view === 'miles' ? `${parseFloat((rate * 100).toFixed(1))} miles per AED 100` : pct(rate)
 
 /** The purchases that earned little, as spend by category: what "Find me a better card for these" simulates. */
-export type FocusSpend = { spend_summary: { earnn_category_granular_code: string; total_spend_aed: number }[]; amount_aed: number; categories: string[] }
+export type FocusSpend = { spend_summary: { earnn_category_granular_code: string; merchant: string; total_spend_aed: number }[]; amount_aed: number; categories: string[] }
 
 export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onFindCards, finding, salary, mode, cardId }: {
   state: ReturnType<typeof useStatementReport>; transactions: Txn[]; cardKnown: boolean; onPickCard?: () => void
@@ -58,13 +58,16 @@ export function LowEarnSection({ state, transactions, cardKnown, onPickCard, onF
       .sort((a, b) => b.spend - a.spend)
     const spend = low.reduce((s, r) => s + r.amount_aed, 0)
     const reward = low.reduce((s, r) => s + r.reward, 0)
-    // what the engine is asked about: these purchases only, as spend by category
-    const byCode = new Map<string, number>()
+    // what the engine is asked about: these purchases only, as spend by category and merchant
+    const byKey = new Map<string, { earnn_category_granular_code: string; merchant: string; total_spend_aed: number }>()
     for (const r of low) {
       const code = r.raw?.earnn_category_granular_code || r.category
-      byCode.set(code, (byCode.get(code) ?? 0) + r.amount_aed)
+      const merchant = String(r.raw?.parent_merchant || r.raw?.merchant_name_clean || '').slice(0, 80)
+      const row = byKey.get(`${code}\n${merchant}`) ?? { earnn_category_granular_code: code, merchant, total_spend_aed: 0 }
+      row.total_spend_aed += r.amount_aed
+      byKey.set(`${code}\n${merchant}`, row)
     }
-    const summary = [...byCode].map(([earnn_category_granular_code, v]) => ({ earnn_category_granular_code, total_spend_aed: Math.round(v * 100) / 100 }))
+    const summary = [...byKey.values()].map(r => ({ ...r, total_spend_aed: Math.round(r.total_spend_aed * 100) / 100 }))
     return { list, count: low.length, spend, reward, summary }
   }, [rep, transactions])
   const compare = useFocusComparison(data?.summary ?? null, salary, mode, cardId)

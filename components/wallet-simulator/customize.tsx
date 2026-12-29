@@ -192,10 +192,10 @@ function toScoredCards(scores: CardScore[]): ScoredCard[] {
 function toCustomScore(wallet: Wallet, groups: SpendGroup[], feeOf: (id: string) => number, name: (id: string) => string): CustomScore {
   const category_routing: CustomScore['category_routing'] = {}
   for (const row of buildPlaybook(wallet, groups)) {
-    category_routing[row.group] = row.entries.map(e => ({
+    category_routing[row.group] = (category_routing[row.group] ?? []).concat(row.entries.map(e => ({
       card_id: e.cardId, card_name: name(e.cardId), rate: e.rate,
       annual_aed: e.monthlyReward * 12, monthly_spend_chunk: e.amount,
-    }))
+    })))
   }
   const gross = wallet.annual_reward_aed
   const fees = wallet.cards.reduce((sum, id) => sum + feeOf(id), 0)
